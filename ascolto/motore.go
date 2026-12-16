@@ -117,7 +117,8 @@ type dati struct {
 	Persi       int                          `json:"persi"`
 	Tutto       bool                         `json:"tutto"`
 	Gateway     []string                     `json:"gateway_locale,omitempty"`
-	Porte       *ordinata[*esitoPorte]       `json:"porte,omitempty"` // VLAN|IP → porte aperte
+	Mio         string                       `json:"questo_computer,omitempty"` // indirizzo fisico di chi ascolta
+	Porte       *ordinata[*esitoPorte]       `json:"porte,omitempty"`           // VLAN|IP → porte aperte
 	Controlli   []controllo                  `json:"controlli,omitempty"`
 	Switch      *ordinata[*switchLetto]      `json:"switch,omitempty"`
 }

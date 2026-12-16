@@ -16,8 +16,8 @@ import (
 
 // Molti switch (gli UniFi, per esempio) non compilano il campo «sono un ponte»: lo dice il modello, o il nome che gli è stato dato.
 var (
-	reModelloSwitch = regexp.MustCompile(`(?i)\bswitch\b|routeros|mikrotik|\bUSW|\bUSM\d|UBNT-US|\bUS-\d|\bUSG\b|\bUXG|\bUDM|\b(CRS|CSS|CCR)\d|\bS[GF]\d{3}|\bSRW\d|catalyst|\bnexus\b|procurve|comware|edgerouter|edgeswitch|powerconnect|\bjunos\b|\bexos\b|fortigate|fortiswitch|\bXGS\d|\bGS\d{3}`)
-	reNomeSwitch    = regexp.MustCompile(`(?i)^sw(itch)?[-_ ]|\bUDM\b`)
+	reModelloSwitch = regexp.MustCompile(`(?i)\bswitch\b|routeros|mikrotik|\bUSW|\bUSM\d|\bUCG|-ui-|UBNT-US|\bUS-\d|\bUSG\b|\bUXG|\bUDM|\b(CRS|CSS|CCR)\d|\bS[GF]\d{3}|\bSRW\d|catalyst|\bnexus\b|procurve|comware|edgerouter|edgeswitch|powerconnect|\bjunos\b|\bexos\b|fortigate|fortiswitch|\bXGS\d|\bGS\d{3}`)
+	reNomeSwitch    = regexp.MustCompile(`(?i)^sw(itch)?[-_ ]|\b(UDM|UCG|UXG|USW)\b`)
 	reComputer      = regexp.MustCompile(`(?i)debian|ubuntu|proxmox|esxi|windows|-pve\b`)
 )
 
@@ -172,56 +172,96 @@ func (a *analisi) preparaSwitch() {
 			if diretti {
 				lista = x.Vicini
 			}
-			for _, v := range lista {
-				for _, m := range v.macDetti() {
-					if _, ok := a.dettoMac[m]; !ok {
-						a.dettoMac[m] = v
-					}
+			a.daVicini(lista, x.Ora, nostri, ipDi)
+		}
+		if diretti {
+			a.daVicini(a.sentiti(), fine(a.S), nostri, ipDi)
+		}
+	}
+	for _, v := range a.sentiti() {
+		for _, x := range slices.Concat(a.letti, a.annunciati) {
+			if v.qui != "" && (x.Mac != "" && x.Mac == v.Mac || x.IP != "" && x.IP == v.IP || x.Nome != "" && strings.EqualFold(x.Nome, v.Nome)) {
+				x.qui = v.qui
+			}
+		}
+	}
+}
+
+// sentiti: gli switch che si annunciano sul nostro stesso cavo. Valgono anche se non si è ancora letto nessuno.
+func (a *analisi) sentiti() (l []vicinoSwitch) {
+	conLLDP := slices.ContainsFunc(a.S.Vicini.tutte(), func(k string) bool { r := a.mm.m[k]; return r != nil && r.Proto.ha("LLDP") })
+	for _, k := range a.S.Vicini.tutte() {
+		x, r := a.S.Vicini.m[k], a.mm.m[k]
+		_, m := divisa(k)
+		v := vicinoSwitch{Nome: x.di("nome"), Modello: x.di("modello"), Mac: m, Da: "heard here"}
+		if r != nil {
+			v.Ponte = r.Info.ha("ponte")
+			// LLDP non attraversa gli switch: chi lo manda è all'altro capo del nostro cavo. CDP attraversa quelli che non sono Cisco:
+			// vale solo se nessuno parla LLDP
+			if r.Proto.ha("LLDP") || !conLLDP && r.Proto.ha("CDP") {
+				v.qui = cmp.Or(x.di("porta"), "?")
+			}
+			for _, ip := range ipDi(r) {
+				if interno(ip) && v.IP == "" {
+					v.IP = ip
 				}
-				if ip := v.ipUtile(); ip != "" {
-					if _, ok := a.dettoIP[ip]; !ok {
-						a.dettoIP[ip] = v
-					}
+			}
+		}
+		l = append(l, v)
+	}
+	return
+}
+
+// daVicini: ogni vicino annunciato dice qualcosa di un apparato, e se è uno switch che nessuno ha letto entra nell'albero lo stesso.
+func (a *analisi) daVicini(lista []vicinoSwitch, ora float64, nostri map[string]bool, ipDi map[string]string) {
+	for _, v := range lista {
+		for _, m := range v.macDetti() {
+			if _, ok := a.dettoMac[m]; !ok {
+				a.dettoMac[m] = v
+			}
+		}
+		if ip := v.ipUtile(); ip != "" {
+			if _, ok := a.dettoIP[ip]; !ok {
+				a.dettoIP[ip] = v
+			}
+		}
+		if !v.eSwitch() || nostri["n"+strings.ToLower(v.Nome)] || v.Mac != "" && nostri[v.Mac] || v.IP != "" && nostri[v.IP] {
+			continue
+		}
+		if l := v.macDetti(); v.Mac == "" && len(l) > 0 {
+			v.Mac = l[0]
+		}
+		ip := v.ipUtile()
+		accanto := false
+		if ip == "" {
+			if ip, accanto = ipDelMac(ipDi, v.Mac); nostri[ip] && ip != "" {
+				continue
+			}
+			if accanto {
+				if _, ok := a.dettoIP[ip]; !ok {
+					a.dettoIP[ip] = v
 				}
-				if !v.eSwitch() || nostri["n"+strings.ToLower(v.Nome)] || v.Mac != "" && nostri[v.Mac] || v.IP != "" && nostri[v.IP] {
-					continue
-				}
-				if l := v.macDetti(); v.Mac == "" && len(l) > 0 {
-					v.Mac = l[0]
-				}
-				ip := v.ipUtile()
-				accanto := false
-				if ip == "" {
-					if ip, accanto = ipDelMac(ipDi, v.Mac); nostri[ip] && ip != "" {
-						continue
-					}
-					if accanto {
-						if _, ok := a.dettoIP[ip]; !ok {
-							a.dettoIP[ip] = v
-						}
-					}
-				}
-				i := slices.IndexFunc(a.annunciati, func(y *switchLetto) bool {
-					return v.Mac != "" && y.Mac == v.Mac || ip != "" && y.IP == ip || v.Nome != "" && strings.EqualFold(y.Nome, v.Nome) && (v.Mac == "" || y.Mac == "" || v.Mac[:14] == y.Mac[:14])
-				})
-				if i < 0 {
-					a.annunciati = append(a.annunciati, &switchLetto{Annunciato: true, Ora: x.Ora, Nome: v.Nome, Modello: v.Modello, Mac: v.Mac, IP: ip, ipVicino: accanto, Porte: []portaSwitch{}})
-					continue
-				}
-				y := a.annunciati[i]
-				if y.IP == "" {
-					y.ipVicino = accanto
-				} else if ip == y.IP && !accanto {
-					y.ipVicino = false
-				}
-				for _, q := range []struct {
-					a *string
-					b string
-				}{{&y.Mac, v.Mac}, {&y.IP, ip}, {&y.Modello, v.Modello}} {
-					if *q.a == "" {
-						*q.a = q.b
-					}
-				}
+			}
+		}
+		i := slices.IndexFunc(a.annunciati, func(y *switchLetto) bool {
+			return v.Mac != "" && y.Mac == v.Mac || ip != "" && y.IP == ip || v.Nome != "" && strings.EqualFold(y.Nome, v.Nome) && (v.Mac == "" || y.Mac == "" || v.Mac[:14] == y.Mac[:14])
+		})
+		if i < 0 {
+			a.annunciati = append(a.annunciati, &switchLetto{Annunciato: true, Ora: ora, Nome: v.Nome, Modello: v.Modello, Mac: v.Mac, IP: ip, ipVicino: accanto, Porte: []portaSwitch{}})
+			continue
+		}
+		y := a.annunciati[i]
+		if y.IP == "" {
+			y.ipVicino = accanto
+		} else if ip == y.IP && !accanto {
+			y.ipVicino = false
+		}
+		for _, q := range []struct {
+			a *string
+			b string
+		}{{&y.Mac, v.Mac}, {&y.IP, ip}, {&y.Modello, v.Modello}} {
+			if *q.a == "" {
+				*q.a = q.b
 			}
 		}
 	}
@@ -238,4 +278,11 @@ func (a *analisi) detto(mac string, ip []string) (vicinoSwitch, bool) {
 		}
 	}
 	return vicinoSwitch{}, false
+}
+
+func fine(d *dati) float64 {
+	if d.Fine == nil {
+		return 0
+	}
+	return *d.Fine
 }

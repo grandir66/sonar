@@ -96,7 +96,8 @@ var radio = sync.OnceValue(func() *regexp.Regexp {
 // tipoDi: il tipo e da cosa lo si deduce.
 func tipoDi(m string, r *record, prod string) (string, string) {
 	ser := strings.Join(slices.Concat(r.Info.di("servizio"), r.Info.di("ssdp")), " ")
-	mndp := r.Proto.ha("MNDP") || r.Info.ha("ponte")
+	// chi cerca i MikroTik (WinBox su un PC) usa lo stesso protocollo senza annunciare niente di sé
+	mndp := r.Proto.ha("MNDP") && (r.Info.ha("interfaccia") || r.Info.ha("versione")) || r.Info.ha("ponte")
 	switch {
 	case mndp && radio().MatchString(prod):
 		return tipoRadio, "network card vendor"
@@ -584,6 +585,17 @@ func (a *analisi) inRete(v, ip, tipo string) *string {
 	return &id
 }
 
+// ripete: un gateway che porta gli annunci da una rete all'altra (UniFi, per esempio) sembra avere i nomi di tutti.
+func ripete(nomi []string) bool {
+	n := 0
+	for _, x := range nomi {
+		if strings.HasSuffix(strings.ToLower(x), ".local") {
+			n++
+		}
+	}
+	return n >= 4
+}
+
 func (a *analisi) apparati() *ordinata[[]*dispositivo] {
 	rout := nuova[[]*dispositivo]()
 	a.disp = []*dispositivo{}
@@ -607,7 +619,7 @@ func (a *analisi) apparati() *ordinata[[]*dispositivo] {
 			d.Tipo, d.TipoDa = c.Tipo, correttoDaT
 		}
 		d.Nome, d.NomeMio = c.Nome, c.Nome != ""
-		if l := r.Info.di("nome"); c.Nome == "" && !a.molti[k] && len(l) > 0 {
+		if l := r.Info.di("nome"); c.Nome == "" && !a.molti[k] && !ripete(l) && len(l) > 0 {
 			d.Nome = l[0]
 		}
 		if d.Nome == "" && detto && len(v2.macDetti())+len(v2.IP) > 0 && !slices.Contains(v2.macDetti(), strings.ToLower(v2.Nome)) {

@@ -307,6 +307,7 @@ func (s *sessione) cercaApparati(p, titolo string, reti []reteCerca) error {
 	if vuoto && !s.vivo() {
 		s.stato, s.dir, s.porta, s.errore, s.numero = nuovoStato(taglia(titolo, 80)), "", p, "", s.numero+1
 		s.stato.S.Gateway = gatewayLocale(p)
+		s.stato.S.Mio = macDi(p)
 	}
 	s.stato.Lock()
 	s.stato.mio = macDi(p)

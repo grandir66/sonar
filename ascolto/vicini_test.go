@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -74,5 +75,68 @@ func TestRiprende(t *testing.T) {
 	percorri(context.Background(), []string{"10.0.0.2"}, "x", true, nil, []string{"10.0.0.1"}, leggi, func(int, int, int) {})
 	if !slices.Equal(chiesti, []string{"10.0.0.2", "10.0.0.3"}) {
 		t.Fatalf("chiesti %v", chiesti)
+	}
+}
+
+// Rete vera del 16/12, coi nomi cambiati: al centro un gateway UniFi che si presenta come «Debian», e noi attaccati a uno switch mai letto.
+func TestCentroNonLettoENostroSwitch(t *testing.T) {
+	const gw, flex, io = "94:2a:6f:00:00:e8", "84:78:48:00:00:02", "00:e0:4c:00:00:80"
+	st := nuovoStato("")
+	centro := func(p int, loro string) vicinoSwitch {
+		return vicinoSwitch{Porta: p, Nome: "GW-FIBER", LoroD: loro, IP: "10.0.0.250", Modello: "Debian GNU/Linux 13 (trixie) Linux 5.4.213-ui-ipq9574", Ponte: true, Da: "LLDP"}
+	}
+	st.S.Switch = nuova[*switchLetto]()
+	for i, n := range []string{"SW-A", "SW-B"} {
+		ip := fmt.Sprintf("10.0.0.%d", 11+i)
+		st.S.Switch.metti(ip, &switchLetto{IP: ip, Nome: n, Modello: "RouterOS", Mac: fmt.Sprintf("78:9a:18:00:00:0%d", i+1),
+			Porte:  []portaSwitch{{I: 1, Nome: "ether1", Accesa: true, Mac: fmt.Sprintf("78:9a:18:00:00:0%d", i+1)}, {I: 2, Nome: "ether2", Accesa: true}},
+			Visti:  []vistoSwitch{{Mac: io, Porta: 1}, {Mac: gw, Porta: 1}, {Mac: fmt.Sprintf("02:00:00:00:00:0%d", i+1), Porta: 2}},
+			Vicini: []vicinoSwitch{centro(1, fmt.Sprintf("eth%d", i))}})
+	}
+	r := func(m, ip string) *record {
+		st.pacchetto(slices.Clip(arp(m, ip, "10.0.0.1", 0)), 1000, 60)
+		return st.S.Mac.di("0|" + m)
+	}
+	r(io, "10.0.0.100")
+	r(gw, "10.0.0.250")
+	f := r(flex, "10.0.0.68")
+	f.proto("LLDP")
+	x := nuova[string]()
+	x.metti("nome", "USW-Flex")
+	x.metti("modello", "USM25G5")
+	x.metti("porta", "Port 2")
+	st.vicino(f, 0, flex, x)
+	// un router lontano manda CDP, che gli switch non Cisco lasciano passare: non è lui all'altro capo del nostro cavo
+	w := r("bc:24:11:00:00:47", "10.0.0.253")
+	w.proto("CDP")
+	y := nuova[string]()
+	y.metti("nome", "LONTANO")
+	y.metti("modello", "MikroTik")
+	st.vicino(w, 0, "bc:24:11:00:00:47", y)
+	st.S.Mio = io
+	v := vista(st.S)
+	var l []string
+	for _, c := range v.Cavi {
+		l = append(l, v.Switch[c.A].Nome+">"+c.NomeB)
+	}
+	uguale(t, l, []string{"SW-A>GW-FIBER", "SW-B>GW-FIBER", "GW-FIBER>USW-Flex"})
+	for _, d := range v.Dispositivi {
+		if d.Mac == io && (d.Attacco == nil || d.Attacco.Switch != "USW-Flex" || d.Attacco.Porta != "Port 2") {
+			t.Errorf("il nostro computer: %+v", d.Attacco)
+		}
+	}
+}
+
+// WinBox su un PC cerca i MikroTik con lo stesso protocollo: il PC non diventa un router.
+func TestChiCercaMikroTikNonEUnRouter(t *testing.T) {
+	st, v := prova(t, eth(mP, "ff:ff:ff:ff:ff:ff", 0x800, 0, ipv4(mP, "ff:ff:ff:ff:ff:ff", "10.0.0.5", "255.255.255.255", 17, udp(5678, 5678, []byte{0, 0, 0, 0}))))
+	_ = st
+	for _, d := range v.Dispositivi {
+		if d.Tipo == tipoSwitch {
+			t.Error(d.Tipo, d.TipoDa)
+		}
+	}
+	if !ripete([]string{"a.local", "b.local", "c.local", "d.local"}) || ripete([]string{"a.local", "sede"}) {
+		t.Error("ripetitore di nomi")
 	}
 }

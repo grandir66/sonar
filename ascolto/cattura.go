@@ -485,6 +485,7 @@ func (s *sessione) avvia(p string, minuti int, titolo string, tutto bool) error 
 	st := nuovoStato(taglia(titolo, 80))
 	st.S.Tutto = tutto
 	st.S.Gateway = gatewayLocale(p)
+	st.S.Mio = macDi(p)
 	c, err := avviaCattura(p, fl, quanto, senzaPassword())
 	if err != nil {
 		return err
@@ -603,6 +604,15 @@ func (s *sessione) apri(b []byte, nome string) (err error) {
 			n = strings.TrimSuffix(n, x)
 		}
 		st.S.Titolo = taglia(strings.TrimSpace(reDataCartella.ReplaceAllString(n, "")), 60)
+	}
+	if st.S.Mio == "" && bytes.HasPrefix(b, []byte("{")) { // file più vecchi: ci si riconosce se è stato fatto da qui
+		n := 0
+		l, _ := net.Interfaces()
+		for _, i := range l {
+			if r := st.S.Mac.di("0|" + i.HardwareAddr.String()); r != nil && r.N > n { // con cavo e Wi-Fi insieme vale la più sentita
+				n, st.S.Mio = r.N, i.HardwareAddr.String()
+			}
+		}
 	}
 	vista(st.S)
 	s.stato, s.dir, s.errore, s.porta, s.numero = st, "", "", "", s.numero+1

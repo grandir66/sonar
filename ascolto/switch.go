@@ -39,6 +39,7 @@ type vistoSwitch struct {
 }
 
 type vicinoSwitch struct {
+	qui     string // la porta a cui siamo attaccati noi, se l'annuncio arriva dal nostro cavo
 	Porta   int    `json:"porta"`
 	PortaN  string `json:"porta_nome,omitempty"` // quando il numero non si traduce in una porta
 	Nome    string `json:"nome"`
@@ -52,6 +53,7 @@ type vicinoSwitch struct {
 }
 
 type switchLetto struct {
+	qui        string         // la sua porta a cui siamo attaccati noi, se lo si sente annunciarsi sul nostro cavo
 	Ora        float64        `json:"ora"`
 	IP         string         `json:"ip"`
 	Nome       string         `json:"nome"`
@@ -628,6 +630,24 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 			suo[x.Mac] = i
 		}
 	}
+	// lo switch a cui siamo attaccati: se gli altri non vedono lui vedono noi, e la strada è la stessa
+	nostro := -1
+	if a.S.Mio != "" {
+		for i, x := range sw {
+			if x.qui != "" && len(x.Visti) == 0 {
+				if nostro >= 0 {
+					nostro = -1
+					break
+				}
+				nostro = i
+			}
+		}
+		if _, ok := suo[a.S.Mio]; nostro >= 0 && !ok {
+			suo[a.S.Mio] = nostro
+		} else {
+			nostro = -1
+		}
+	}
 	chi := func(v vicinoSwitch) int {
 		if j, ok := suo[v.Mac]; ok && v.Mac != "" && j >= 0 {
 			return j
@@ -828,6 +848,13 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 	}
 	sopra, dietro := map[[2]int][]string{}, map[int][]string{}
 	for _, d := range a.disp {
+		if nostro >= 0 && d.Mac == a.S.Mio {
+			d.Attacco = &attacco{Switch: cmp.Or(sw[nostro].Nome, sw[nostro].IP), Porta: sw[nostro].qui, Vlan: d.Vlan, Certo: true}
+			if d.Vlan == 0 {
+				dietro[nostro] = append(dietro[nostro], d.ID)
+			}
+			continue
+		}
 		m, ok := meglio[d.Mac]
 		if j, e := suo[d.Mac]; !ok || e && j >= 0 {
 			continue
