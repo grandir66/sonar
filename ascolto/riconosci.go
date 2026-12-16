@@ -356,8 +356,8 @@ var regoleTesto = []regolaTipo{
 	{"Cameras", regexp.MustCompile(`(?i)ip ?cam|network camera|\bnvr\b|\bdvr\b|hikvision|dahua|webcam`)},
 	{tipoSwitch, regexp.MustCompile(`(?i)routeros|fortigate|pfsense|opnsense|edgerouter|edgeswitch|\bswitch\b|procurve|comware|openwrt|fritz!?box|webfig`)},
 	{"TVs", regexp.MustCompile(`(?i)smart ?tv|bravia|chromecast|apple ?tv|\broku\b|webos`)},
-	{"Phones", regexp.MustCompile(`(?i)yealink|\bsnom\b|grandstream|polycom|ip phone`)},
-	{"Server", regexp.MustCompile(`(?i)proxmox|esxi|vmware|idrac|\bilo\b|xclarity|windows server`)},
+	{"Phones", regexp.MustCompile(`(?i)yealink|\bSIP-T\d|^T[345]\d[A-Z]?$|\bsnom\b|grandstream|polycom|ip phone`)},
+	{"Server", regexp.MustCompile(`(?i)proxmox|-pve\b|esxi|vmware|idrac|\bilo\b|xclarity|windows server`)},
 	{"Other", regexp.MustCompile(`(?i)\bsonos\b|philips hue|hue bridge|\btado\b|shelly|tasmota|home assistant`)},
 }
 

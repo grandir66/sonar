@@ -337,23 +337,27 @@ type annunciata struct {
 
 // analisi tiene i pezzi che le varie fasi si passano.
 type analisi struct {
-	S       *dati
-	mm      *ordinata[*record]
-	vere    []annunciata                 // reti annunciate dai DHCP: danno la maschera vera
-	gw      map[string]*ordinata[string] // VLAN → indirizzo → da cosa lo si deduce
-	chi     *ordinata[[]string]          // VLAN|IP → chi lo possiede
-	molti   map[string]bool              // router che rispondono per conto di altri: i loro «nomi» non sono loro
-	disp    []*dispositivo
-	tutti   map[string]*dispositivo
-	perIP   map[string]*dispositivo
-	reti    *ordinata[*rete]
-	legami  *ordinata[*legame]
-	servizi []*servizio
+	S                 *dati
+	mm                *ordinata[*record]
+	vere              []annunciata                 // reti annunciate dai DHCP: danno la maschera vera
+	gw                map[string]*ordinata[string] // VLAN → indirizzo → da cosa lo si deduce
+	chi               *ordinata[[]string]          // VLAN|IP → chi lo possiede
+	molti             map[string]bool              // router che rispondono per conto di altri: i loro «nomi» non sono loro
+	disp              []*dispositivo
+	tutti             map[string]*dispositivo
+	perIP             map[string]*dispositivo
+	reti              *ordinata[*rete]
+	legami            *ordinata[*legame]
+	servizi           []*servizio
+	letti             []*switchLetto // gli switch letti, uno per apparato
+	annunciati        []*switchLetto // quelli di cui parlano solo i vicini
+	dettoMac, dettoIP map[string]vicinoSwitch
 }
 
 func vista(s *dati) *vistaRete {
 	a := &analisi{S: s, mm: s.Mac.copia(), gw: map[string]*ordinata[string]{}, chi: nuova[[]string](), molti: map[string]bool{},
 		tutti: map[string]*dispositivo{}, perIP: map[string]*dispositivo{}, reti: nuova[*rete](), legami: nuova[*legame]()}
+	a.preparaSwitch()
 	a.indirizzi()
 	a.daiRouter()
 	a.trovaGateway()
@@ -588,7 +592,16 @@ func (a *analisi) apparati() *ordinata[[]*dispositivo] {
 		v, m := divisa(k)
 		d := &dispositivo{ID: k, Vlan: intero(v), Mac: m, IP: ipDi(r), Prod: produttore(m), Primo: r.Primo, Ultimo: r.Ultimo, N: r.N, Cercato: r.Cercato, Tabella: r.Tabella,
 			Info: r.Info.copia(), Proto: []string{}, Annuncia: []string{}, Ruoli: append([]string{}, r.Info.di("ruolo")...)}
-		d.Tipo, d.TipoDa = tipoDi(m, r, d.Prod)
+		v2, detto := a.detto(m, d.IP)
+		if detto && v2.Modello != "" && !slices.Contains(d.Info.di("modello"), v2.Modello) {
+			d.Info.metti("modello", append(slices.Clone(d.Info.di("modello")), v2.Modello))
+		}
+		conDetto := *r
+		conDetto.Info = d.Info
+		d.Tipo, d.TipoDa = tipoDi(m, &conDetto, d.Prod)
+		if detto && v2.eSwitch() && d.Tipo != tipoSwitch {
+			d.Tipo, d.TipoDa = tipoSwitch, "announced by the switch it is connected to"
+		}
 		c := a.S.Correzioni.di(m)
 		if c.Tipo != "" {
 			d.Tipo, d.TipoDa = c.Tipo, correttoDaT
@@ -596,6 +609,9 @@ func (a *analisi) apparati() *ordinata[[]*dispositivo] {
 		d.Nome, d.NomeMio = c.Nome, c.Nome != ""
 		if l := r.Info.di("nome"); c.Nome == "" && !a.molti[k] && len(l) > 0 {
 			d.Nome = l[0]
+		}
+		if d.Nome == "" && detto && len(v2.macDetti())+len(v2.IP) > 0 && !slices.Contains(v2.macDetti(), strings.ToLower(v2.Nome)) {
+			d.Nome = v2.Nome
 		}
 		for _, q := range d.IP {
 			if locale(q) {

@@ -8,8 +8,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,16 +52,17 @@ type vicinoSwitch struct {
 }
 
 type switchLetto struct {
-	Ora     float64        `json:"ora"`
-	IP      string         `json:"ip"`
-	Nome    string         `json:"nome"`
-	Modello string         `json:"modello"`
-	Mac     string         `json:"mac,omitempty"`
-	Porte   []portaSwitch  `json:"porte"`
-	Visti   []vistoSwitch  `json:"visti"`
-	Vicini  []vicinoSwitch `json:"vicini"`
-	Altri   []string       `json:"altri,omitempty"` // altri indirizzi dello stesso apparato
-	Reti    []reteSwitch   `json:"reti,omitempty"`
+	Ora        float64        `json:"ora"`
+	IP         string         `json:"ip"`
+	Nome       string         `json:"nome"`
+	Modello    string         `json:"modello"`
+	Mac        string         `json:"mac,omitempty"`
+	Porte      []portaSwitch  `json:"porte"`
+	Visti      []vistoSwitch  `json:"visti"`
+	Vicini     []vicinoSwitch `json:"vicini"`
+	Annunciato bool           `json:"-"`               // non letto: se ne sa solo ciò che dicono i vicini
+	Altri      []string       `json:"altri,omitempty"` // altri indirizzi dello stesso apparato
+	Reti       []reteSwitch   `json:"reti,omitempty"`
 	// chi dice di esserci nella stessa rete, senza sapere su quale porta
 	Annunciati []vicinoSwitch `json:"annunciati,omitempty"`
 	arp        []voceARP
@@ -346,7 +349,18 @@ func (s *sessione) leggiGliSwitch(indirizzi []string, com string, prosegui bool)
 		return errors.New("run Find devices or listen first: switches are read on top of that map")
 	}
 	s.comincia(controllo{Cosa: "Read switches", Dove: elencoCorto(l), Con: "SNMP", Quanti: len(l)}, func(ctx context.Context, a *attivita, st *stato) error {
-		e := percorri(ctx, l, com, prosegui, leggiSwitch, func(quanti, fatti, letti int) {
+		noti := map[string]string{}
+		st.Lock()
+		for _, k := range st.S.Mac.chiavi {
+			_, m := divisa(k)
+			for _, ip := range st.S.Mac.m[k].IP.chiavi {
+				if noti[m] == "" && interno(ip) {
+					noti[m] = ip
+				}
+			}
+		}
+		st.Unlock()
+		e := percorri(ctx, l, com, prosegui, noti, leggiSwitch, func(quanti, fatti, letti int) {
 			s.Lock()
 			a.Quanti, a.Fatti, a.Trovati = quanti, fatti, letti
 			s.Unlock()
@@ -518,13 +532,15 @@ type portaVista struct {
 }
 
 type switchVisto struct {
-	ID      string       `json:"id"`
-	IP      string       `json:"ip"`
-	Nome    string       `json:"nome"`
-	Modello string       `json:"modello"`
-	Ora     float64      `json:"ora"`
-	Porte   []portaVista `json:"porte"`
-	Reti    []reteSwitch `json:"reti,omitempty"`
+	ID         string       `json:"id"`
+	IP         string       `json:"ip"`
+	Nome       string       `json:"nome"`
+	Modello    string       `json:"modello"`
+	Ora        float64      `json:"ora"`
+	Porte      []portaVista `json:"porte"`
+	Reti       []reteSwitch `json:"reti,omitempty"`
+	Annunciato bool         `json:"annunciato,omitempty"`
+	Dietro     []string     `json:"dietro,omitempty"` // apparati che stanno da qualche parte dietro di lui
 }
 
 type cavo struct {
@@ -545,6 +561,14 @@ func (x *switchLetto) logica(i int) int {
 	return i
 }
 
+// fisica: una porta vera, non una VLAN o un ponte costruiti sopra. Le virtuali ripetono l'indirizzo di un'altra o non hanno velocità.
+func (x *switchLetto) fisica(i int) bool {
+	p := x.porta(i)
+	return p != nil && !reVirtuale.MatchString(p.Nome)
+}
+
+var reVirtuale = regexp.MustCompile(`(?i)^(vl|br|bond|wg|lo)[-_0-9]|vlan|bridge|loopback|tunnel`)
+
 func (x *switchLetto) nomePorta(i int) string {
 	if p := x.porta(i); p != nil {
 		return p.Nome
@@ -553,10 +577,7 @@ func (x *switchLetto) nomePorta(i int) string {
 }
 
 func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
-	var sw []*switchLetto
-	for _, k := range a.S.Switch.tutte() {
-		sw = append(sw, a.S.Switch.m[k])
-	}
+	sw := slices.Concat(a.letti, a.annunciati)
 	if len(sw) == 0 {
 		return []switchVisto{}, []cavo{}
 	}
@@ -571,7 +592,9 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 				}
 			}
 		}
-		perIP[x.IP] = i
+		if x.IP != "" {
+			perIP[x.IP] = i
+		}
 		for _, ip := range x.Altri {
 			perIP[ip] = i
 		}
@@ -641,7 +664,14 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 	for i, x := range sw {
 		for _, v := range x.Vicini {
 			j := chi(v)
-			if j == i || j < 0 && !v.Ponte {
+			if j == i || j < 0 && !v.eSwitch() {
+				continue
+			}
+			// lo stesso cavo annunciato due volte, dalla porta e da una sua VLAN: resta la porta
+			if n := slices.IndexFunc(cavi, func(q cavo) bool { return j >= 0 && v.Porta != 0 && q.A == i && q.B == j && q.ia == v.Porta }); n >= 0 {
+				if q := sw[j].portaDetta(v.LoroP); q != 0 && sw[j].fisica(q) && !sw[j].fisica(cavi[n].ib) {
+					cavi[n].ib, cavi[n].PortaB = q, sw[j].nomePorta(q)
+				}
 				continue
 			}
 			c := cavo{A: i, B: j, NomeB: v.Nome, Da: v.Da, ia: v.Porta, PortaA: cmp.Or(v.PortaN, x.nomePorta(v.Porta)), PortaB: cmp.Or(v.LoroP, v.LoroD)}
@@ -699,10 +729,64 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 		}
 	}
 
+	// chi nessuno ha letto e nessuno annuncia sul cavo: sta dietro l'ultima porta da cui lo si vede
+	conTabella := func(i, p, tranne int) (si bool, senza []int) {
+		for j := range verso[i][p] {
+			if j == tranne {
+				continue
+			}
+			if len(sw[j].Visti) > 0 {
+				si = true
+			} else {
+				senza = append(senza, j)
+			}
+		}
+		slices.Sort(senza)
+		return
+	}
+	legato := func(j int) bool { return slices.ContainsFunc(cavi, func(c cavo) bool { return c.A == j || c.B == j }) }
+	for j, y := range sw {
+		if len(y.Visti) > 0 || legato(j) {
+			continue
+		}
+		mi, mp := -1, 0
+		for i := range sw {
+			for _, p := range slices.Sorted(maps.Keys(verso[i])) {
+				if !verso[i][p][j] {
+					continue
+				}
+				if si, _ := conTabella(i, p, j); !si && (mi < 0 || len(macPorta[i][p]) < len(macPorta[mi][mp])) {
+					mi, mp = i, p
+				}
+			}
+		}
+		if mi < 0 {
+			continue
+		}
+		c := cavo{A: mi, B: j, NomeB: cmp.Or(y.Nome, y.IP, y.Mac), PortaA: sw[mi].nomePorta(mp), Da: "deduced from switch tables", ia: mp}
+		if _, senza := conTabella(mi, mp, j); len(senza) > 0 {
+			// sulla stessa porta c'è già un altro switch, annunciato: questo sta più in là
+			if k := slices.IndexFunc(senza, func(k int) bool {
+				return slices.ContainsFunc(cavi, func(q cavo) bool {
+					return q.A == mi && q.B == k && q.Da[0] != 'd' || q.B == mi && q.A == k && q.Da[0] != 'd'
+				})
+			}); k >= 0 {
+				c.A, c.PortaA, c.ia = senza[k], "", 0
+			}
+		}
+		cavi = append(cavi, c)
+	}
+
 	// ogni apparato sta sulla porta che non porta ad altri switch, e fra quelle la meno affollata
 	type posto struct{ i, p, vlan int }
 	meglio := map[string]posto{}
-	peso := func(q posto) int { return len(macPorta[q.i][q.p]) + min(len(verso[q.i][q.p]), 1)*1000000 }
+	peso := func(q posto) int {
+		n := len(macPorta[q.i][q.p])
+		if si, _ := conTabella(q.i, q.p, -1); si {
+			n += 1000000
+		}
+		return n
+	}
 	for i, x := range sw {
 		for _, v := range x.Visti {
 			q := posto{i, x.logica(v.Porta), v.Vlan}
@@ -719,7 +803,7 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 		}
 		return nil
 	}
-	sopra := map[[2]int][]string{}
+	sopra, dietro := map[[2]int][]string{}, map[int][]string{}
 	for _, d := range a.disp {
 		m, ok := meglio[d.Mac]
 		if j, e := suo[d.Mac]; !ok || e && j >= 0 {
@@ -730,6 +814,21 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 		if v := vicinoDi(m.i, m.p); v != nil && v.Mac != d.Mac && !slices.Contains(d.IP, v.IP) && !strings.EqualFold(v.Nome, d.Nome) {
 			d.Attacco.Dietro = v.Nome
 		}
+		if si, senza := conTabella(m.i, m.p, -1); !si && len(senza) > 0 {
+			// uno solo, o quello a cui è attaccato il cavo
+			k := slices.IndexFunc(senza, func(k int) bool {
+				return len(senza) == 1 || slices.ContainsFunc(cavi, func(q cavo) bool { return q.A == m.i && q.B == k || q.B == m.i && q.A == k })
+			})
+			// se su quella porta si annuncia un altro (un server con le sue macchine virtuali), gli apparati sono suoi
+			if slices.ContainsFunc(sw[m.i].Vicini, func(v vicinoSwitch) bool { return v.Porta == m.p && !v.eSwitch() }) {
+				k = -1
+			}
+			_, suo := divisa(d.ID)
+			if k >= 0 && suo != sw[senza[k]].Mac {
+				d.Attacco.Dietro = cmp.Or(sw[senza[k]].Nome, sw[senza[k]].IP)
+				dietro[senza[k]] = append(dietro[senza[k]], d.ID)
+			}
+		}
 		if d.Attacco.Certo {
 			sopra[[2]int{m.i, m.p}] = append(sopra[[2]int{m.i, m.p}], d.ID)
 		}
@@ -737,7 +836,7 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 
 	out := []switchVisto{}
 	for i, x := range sw {
-		w := switchVisto{IP: x.IP, Nome: x.Nome, Modello: x.Modello, Ora: x.Ora, Porte: []portaVista{}, Reti: x.Reti}
+		w := switchVisto{IP: x.IP, Nome: x.Nome, Modello: x.Modello, Ora: x.Ora, Porte: []portaVista{}, Reti: x.Reti, Annunciato: x.Annunciato, Dietro: dietro[i]}
 		if d := a.perIP["|"+x.IP]; d != nil {
 			w.ID = d.ID
 		}

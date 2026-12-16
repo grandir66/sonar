@@ -65,9 +65,9 @@ func TestProsegueDaiVicini(t *testing.T) {
 		return x, err
 	}
 	niente := func(int, int, int) {}
-	uguale(t, len(percorri(context.Background(), []string{"10.0.0.254"}, "x", false, leggi, niente).letti), 1)
+	uguale(t, len(percorri(context.Background(), []string{"10.0.0.254"}, "x", false, nil, leggi, niente).letti), 1)
 	chiesti = nil
-	e := percorri(context.Background(), []string{"10.0.0.254"}, "x", true, leggi, niente)
+	e := percorri(context.Background(), []string{"10.0.0.254"}, "x", true, nil, leggi, niente)
 	uguale(t, chiesti, []string{"10.0.0.254", "10.0.0.20", "10.0.0.30", "10.0.0.66"})
 	uguale(t, len(e.letti), 3)
 	uguale(t, e.vicini, []string{"10.0.0.66"})

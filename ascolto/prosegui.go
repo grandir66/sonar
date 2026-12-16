@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -54,7 +55,7 @@ func (x *switchLetto) reti(per func(string) map[string]voce) {
 	porta, masc := per(oIndirizz+"2"), per(oIndirizz+"3")
 	for _, ip := range ordinate(masc) {
 		a, e := netip.ParseAddr(ip)
-		if e != nil || !a.Is4() || !interno(ip) || len(masc[ip].b) != 4 {
+		if e != nil || !a.Is4() || a.IsLoopback() || !interno(ip) || len(masc[ip].b) != 4 {
 			continue
 		}
 		b, ok := maschera(ip4(masc[ip].b))
@@ -88,11 +89,12 @@ func ordinate(m map[string]voce) []string {
 	return l
 }
 
-var reMikro = regexp.MustCompile(`(?i)mikrotik|routeros`)
-
 // prossimi: gli indirizzi dei vicini che sono switch o router e che nessuno ha ancora letto.
-func prossimi(letti []*switchLetto, fatti map[string]bool) (out []string) {
-	nostri, ipDi := map[string]bool{}, map[string]string{}
+func prossimi(letti []*switchLetto, fatti map[string]bool, noti map[string]string) (out []string) {
+	nostri, ipDi := map[string]bool{}, maps.Clone(noti)
+	if ipDi == nil {
+		ipDi = map[string]string{}
+	}
 	for _, x := range letti {
 		nostri[x.Mac] = true
 		for _, p := range x.Porte {
@@ -107,14 +109,14 @@ func prossimi(letti []*switchLetto, fatti map[string]bool) (out []string) {
 	}
 	for _, x := range letti {
 		for _, v := range slices.Concat(x.Vicini, x.Annunciati) {
-			if !v.Ponte && !reMikro.MatchString(v.Modello) || v.Mac != "" && nostri[v.Mac] {
+			if !v.eSwitch() || v.Mac != "" && nostri[v.Mac] {
 				continue
 			}
 			ip := v.IP
 			if a, err := netip.ParseAddr(ip); err != nil || !a.Is4() || !interno(ip) {
 				ip = ipDi[v.Mac]
 			}
-			if ip != "" && !fatti[ip] && !nostri[ip] && !slices.Contains(out, ip) {
+			if ip != "" && !strings.HasPrefix(ip, "127.") && !fatti[ip] && !nostri[ip] && !slices.Contains(out, ip) {
 				out = append(out, ip)
 			}
 		}
@@ -129,8 +131,9 @@ type esitoLettura struct {
 	vicini                 []string // di questi, chi non ha risposto
 }
 
+// noti: indirizzo fisico → IP, per i vicini che si annunciano senza il loro IP.
 // percorri legge gli indirizzi dati e, se richiesto, prosegue coi vicini finché ne trova.
-func percorri(ctx context.Context, l []string, com string, prosegui bool, leggi func(context.Context, string, string) (*switchLetto, error), dillo func(quanti, fatti, letti int)) (e esitoLettura) {
+func percorri(ctx context.Context, l []string, com string, prosegui bool, noti map[string]string, leggi func(context.Context, string, string) (*switchLetto, error), dillo func(quanti, fatti, letti int)) (e esitoLettura) {
 	fatti, quanti, n := map[string]bool{}, 0, 0
 	for giro := 0; len(l) > 0 && ctx.Err() == nil; giro++ {
 		l = l[:min(len(l), switchMax-quanti)]
@@ -176,7 +179,7 @@ func percorri(ctx context.Context, l []string, com string, prosegui bool, leggi 
 		if !prosegui {
 			break
 		}
-		l = prossimi(e.letti, fatti)
+		l = prossimi(e.letti, fatti, noti)
 	}
 	slices.Sort(e.muti)
 	slices.Sort(e.rifiuti)
@@ -228,9 +231,11 @@ func (a *analisi) daiRouter() {
 		peso int
 	}
 	meglio, ord := map[annunciata]posto{}, []annunciata{}
-	for _, k := range a.S.Switch.tutte() {
-		x := a.S.Switch.m[k]
+	for _, x := range a.letti {
 		for _, r := range x.Reti {
+			if netip.MustParseAddr(r.IP).IsLoopback() {
+				continue
+			}
 			q := annunciata{strconv.Itoa(r.Vlan), r.rete()}
 			if !slices.Contains(a.vere, q) {
 				a.vere = append(a.vere, q)

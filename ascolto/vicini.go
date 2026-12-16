@@ -1,0 +1,177 @@
+package main
+
+// Ciò che gli switch dicono dei loro vicini vale anche per gli apparati già in mappa: nome, modello, e se sono switch anche loro.
+// Tutto si ricava mentre si disegna: un ascolto già salvato ne beneficia senza rileggere niente.
+
+import (
+	"net"
+	"net/netip"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// Molti switch (gli UniFi, per esempio) non compilano il campo «sono un ponte»: lo dice il modello, o il nome che gli è stato dato.
+var (
+	reModelloSwitch = regexp.MustCompile(`(?i)\bswitch\b|routeros|mikrotik|\bUSW|\bUSM\d|UBNT-US|\bUS-\d|\bUSG\b|\bUXG|\bUDM|\b(CRS|CSS|CCR)\d|\bS[GF]\d{3}|\bSRW\d|catalyst|\bnexus\b|procurve|comware|edgerouter|edgeswitch|powerconnect|\bjunos\b|\bexos\b|fortigate|fortiswitch|\bXGS\d|\bGS\d{3}`)
+	reNomeSwitch    = regexp.MustCompile(`(?i)^sw(itch)?[-_ ]|\bUDM\b`)
+	reComputer      = regexp.MustCompile(`(?i)debian|ubuntu|proxmox|esxi|windows|-pve\b`)
+)
+
+func (v vicinoSwitch) eSwitch() bool {
+	if reNomeSwitch.MatchString(v.Nome) || reModelloSwitch.MatchString(v.Modello) {
+		return true
+	}
+	return v.Ponte && !reComputer.MatchString(v.Modello)
+}
+
+// macDetti: l'indirizzo dell'apparato e, se la porta è annunciata col suo indirizzo, anche quello.
+func (v vicinoSwitch) macDetti() (l []string) {
+	for _, t := range []string{v.Mac, v.LoroP} {
+		if m, err := net.ParseMAC(t); err == nil && len(m) == 6 && !slices.Contains(l, strings.ToLower(t)) {
+			l = append(l, strings.ToLower(t))
+		}
+	}
+	return
+}
+
+func (v vicinoSwitch) ipUtile() string {
+	if a, err := netip.ParseAddr(v.IP); err != nil || !a.Is4() || a.IsLoopback() || !interno(v.IP) {
+		return ""
+	}
+	return v.IP
+}
+
+// stessoDi: due letture dello stesso apparato. Le porte virtuali vanno e vengono, quindi basta un indirizzo fisico in comune, col nome uguale.
+func (x *switchLetto) stessoDi(y *switchLetto) bool {
+	if !strings.EqualFold(x.Nome, y.Nome) {
+		return false
+	}
+	if x.Mac != "" && x.Mac == y.Mac {
+		return true
+	}
+	for _, p := range x.Porte {
+		if p.Mac != "" && slices.ContainsFunc(y.Porte, func(q portaSwitch) bool { return q.Mac == p.Mac }) {
+			return true
+		}
+	}
+	return false
+}
+
+// senzaDoppi tiene una volta sola chi è stato letto da più indirizzi o in più volte: vale la lettura più recente.
+func senzaDoppi(l []*switchLetto) (out []*switchLetto) {
+	l = slices.Clone(l)
+	slices.SortStableFunc(l, func(a, b *switchLetto) int {
+		if a.Ora != b.Ora {
+			return int(b.Ora - a.Ora)
+		}
+		return strings.Compare(a.IP, b.IP)
+	})
+	for _, x := range l {
+		i := slices.IndexFunc(out, x.stessoDi)
+		if i < 0 {
+			c := *x
+			c.Altri = slices.Clone(x.Altri)
+			out = append(out, &c)
+			continue
+		}
+		y := out[i]
+		for _, ip := range append([]string{x.IP}, x.Altri...) {
+			if ip != y.IP && !slices.Contains(y.Altri, ip) {
+				y.Altri = append(y.Altri, ip)
+			}
+		}
+	}
+	return
+}
+
+// preparaSwitch: gli switch letti, senza doppioni, e chi è solo annunciato da loro; poi cosa si dice di ogni apparato.
+func (a *analisi) preparaSwitch() {
+	var l []*switchLetto
+	for _, k := range a.S.Switch.tutte() {
+		l = append(l, a.S.Switch.m[k])
+	}
+	a.letti = senzaDoppi(l)
+	a.dettoMac, a.dettoIP = map[string]vicinoSwitch{}, map[string]vicinoSwitch{}
+	nostri := map[string]bool{}
+	for _, x := range a.letti {
+		nostri["n"+strings.ToLower(x.Nome)], nostri[x.Mac], nostri[x.IP] = true, true, true
+		for _, p := range x.Porte {
+			nostri[p.Mac] = true
+		}
+		for _, r := range x.Reti {
+			nostri[r.IP] = true
+		}
+	}
+	delete(nostri, "")
+	delete(nostri, "n")
+	ipDi := map[string]string{}
+	for _, k := range a.mm.chiavi {
+		_, m := divisa(k)
+		for _, ip := range a.mm.m[k].IP.chiavi {
+			if interno(ip) && ipDi[m] == "" {
+				ipDi[m] = ip
+			}
+		}
+	}
+	// gli annunci diretti (LLDP, CDP) prima: sanno di più
+	for _, diretti := range []bool{true, false} {
+		for _, x := range a.letti {
+			lista := x.Annunciati
+			if diretti {
+				lista = x.Vicini
+			}
+			for _, v := range lista {
+				for _, m := range v.macDetti() {
+					if _, ok := a.dettoMac[m]; !ok {
+						a.dettoMac[m] = v
+					}
+				}
+				if ip := v.ipUtile(); ip != "" {
+					if _, ok := a.dettoIP[ip]; !ok {
+						a.dettoIP[ip] = v
+					}
+				}
+				if !v.eSwitch() || nostri["n"+strings.ToLower(v.Nome)] || v.Mac != "" && nostri[v.Mac] || v.IP != "" && nostri[v.IP] {
+					continue
+				}
+				if l := v.macDetti(); v.Mac == "" && len(l) > 0 {
+					v.Mac = l[0]
+				}
+				ip := v.ipUtile()
+				if ip == "" {
+					ip = ipDi[v.Mac]
+				}
+				i := slices.IndexFunc(a.annunciati, func(y *switchLetto) bool {
+					return v.Mac != "" && y.Mac == v.Mac || ip != "" && y.IP == ip || v.Nome != "" && strings.EqualFold(y.Nome, v.Nome) && (v.Mac == "" || y.Mac == "" || v.Mac[:14] == y.Mac[:14])
+				})
+				if i < 0 {
+					a.annunciati = append(a.annunciati, &switchLetto{Annunciato: true, Ora: x.Ora, Nome: v.Nome, Modello: v.Modello, Mac: v.Mac, IP: ip, Porte: []portaSwitch{}})
+					continue
+				}
+				y := a.annunciati[i]
+				for _, q := range []struct {
+					a *string
+					b string
+				}{{&y.Mac, v.Mac}, {&y.IP, ip}, {&y.Modello, v.Modello}} {
+					if *q.a == "" {
+						*q.a = q.b
+					}
+				}
+			}
+		}
+	}
+}
+
+// detto: ciò che un vicino ha annunciato di questo apparato.
+func (a *analisi) detto(mac string, ip []string) (vicinoSwitch, bool) {
+	if v, ok := a.dettoMac[mac]; ok {
+		return v, true
+	}
+	for _, q := range ip {
+		if v, ok := a.dettoIP[q]; ok {
+			return v, true
+		}
+	}
+	return vicinoSwitch{}, false
+}

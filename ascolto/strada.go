@@ -105,34 +105,3 @@ func trovaStrada(ctx context.Context, indirizzo, com string) (*snmp, error) {
 	}
 	return nil, errMuto
 }
-
-// impronta: gli indirizzi fisici delle porte. Uno switch o un router letto da più indirizzi IP ha sempre la stessa.
-func (x *switchLetto) impronta() string {
-	var l []string
-	for _, p := range x.Porte {
-		if p.Mac != "" && !slices.Contains(l, p.Mac) {
-			l = append(l, p.Mac)
-		}
-	}
-	if len(l) == 0 {
-		return ""
-	}
-	slices.Sort(l)
-	return x.Nome + "|" + strings.Join(l, ",")
-}
-
-// senzaDoppi tiene una volta sola chi è stato letto da più indirizzi, e si ricorda gli altri.
-func senzaDoppi(l []*switchLetto) (out []*switchLetto) {
-	slices.SortFunc(l, func(a, b *switchLetto) int { return strings.Compare(a.IP, b.IP) })
-	visti := map[string]*switchLetto{}
-	for _, x := range l {
-		k := x.impronta()
-		if y := visti[k]; k != "" && y != nil {
-			y.Altri = append(y.Altri, x.IP)
-			continue
-		}
-		visti[k] = x
-		out = append(out, x)
-	}
-	return
-}
