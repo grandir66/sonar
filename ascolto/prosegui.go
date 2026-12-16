@@ -114,7 +114,7 @@ func prossimi(letti []*switchLetto, fatti map[string]bool, noti map[string]strin
 			}
 			ip := v.IP
 			if a, err := netip.ParseAddr(ip); err != nil || !a.Is4() || !interno(ip) {
-				ip = ipDi[v.Mac]
+				ip, _ = ipDelMac(ipDi, v.Mac)
 			}
 			if ip != "" && !strings.HasPrefix(ip, "127.") && !fatti[ip] && !nostri[ip] && !slices.Contains(out, ip) {
 				out = append(out, ip)
@@ -132,9 +132,13 @@ type esitoLettura struct {
 }
 
 // noti: indirizzo fisico → IP, per i vicini che si annunciano senza il loro IP.
+// salta: chi non va riletto se lo annuncia un vicino; un indirizzo chiesto in l si legge comunque.
 // percorri legge gli indirizzi dati e, se richiesto, prosegue coi vicini finché ne trova.
-func percorri(ctx context.Context, l []string, com string, prosegui bool, noti map[string]string, leggi func(context.Context, string, string) (*switchLetto, error), dillo func(quanti, fatti, letti int)) (e esitoLettura) {
+func percorri(ctx context.Context, l []string, com string, prosegui bool, noti map[string]string, salta []string, leggi func(context.Context, string, string) (*switchLetto, error), dillo func(quanti, fatti, letti int)) (e esitoLettura) {
 	fatti, quanti, n := map[string]bool{}, 0, 0
+	for _, ip := range salta {
+		fatti[ip] = true
+	}
 	for giro := 0; len(l) > 0 && ctx.Err() == nil; giro++ {
 		l = l[:min(len(l), switchMax-quanti)]
 		quanti += len(l)

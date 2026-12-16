@@ -183,11 +183,12 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 			Indirizzi []string
 			Comunita  string
 			Vicini    bool
+			Riprendi  bool // si continua una mappa: chi è già stato letto non si rilegge
 		}
 		if err := leggi(&x); err != nil {
 			return nil, err
 		}
-		return nil, s.leggiGliSwitch(x.Indirizzi, x.Comunita, x.Vicini)
+		return nil, s.leggiGliSwitch(x.Indirizzi, x.Comunita, x.Vicini, x.Riprendi)
 	case "/api/confronta":
 		var x struct{ Con string }
 		if err := leggi(&x); err != nil {

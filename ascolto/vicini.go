@@ -4,10 +4,13 @@ package main
 // Tutto si ricava mentre si disegna: un ascolto già salvato ne beneficia senza rileggere niente.
 
 import (
+	"cmp"
+	"fmt"
 	"net"
 	"net/netip"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -72,6 +75,7 @@ func senzaDoppi(l []*switchLetto) (out []*switchLetto) {
 		if i < 0 {
 			c := *x
 			c.Altri = slices.Clone(x.Altri)
+			c.Porte = conFasci(&c)
 			out = append(out, &c)
 			continue
 		}
@@ -83,6 +87,53 @@ func senzaDoppi(l []*switchLetto) (out []*switchLetto) {
 		}
 	}
 	return
+}
+
+// conFasci: un fascio (bond) che lo switch non dichiara, come fa MikroTik. Il fascio prende l'indirizzo fisico di una delle sue porte: la porta
+// che ha un vicino ma nessun apparato, e lo stesso indirizzo di un'altra che gli apparati li ha, ne fa parte. E con lei quelle verso lo stesso vicino.
+func conFasci(x *switchLetto) []portaSwitch {
+	out, visti, vicino := slices.Clone(x.Porte), map[int]bool{}, map[int]string{}
+	for _, v := range x.Visti {
+		visti[v.Porta] = true
+	}
+	for _, v := range x.Vicini {
+		if v.Porta != 0 {
+			vicino[v.Porta] = strings.ToLower(cmp.Or(v.Nome, v.Mac))
+		}
+	}
+	for _, q := range x.Porte {
+		if q.Fascio != 0 || q.Mac == "" || visti[q.I] || vicino[q.I] == "" {
+			continue
+		}
+		n := slices.IndexFunc(x.Porte, func(p portaSwitch) bool { return p.I != q.I && p.Mac == q.Mac && visti[p.I] })
+		if n < 0 {
+			continue
+		}
+		for i := range out {
+			if p := &out[i]; p.Fascio == 0 && !visti[p.I] && vicino[p.I] == vicino[q.I] {
+				p.Fascio = x.Porte[n].I
+			}
+		}
+	}
+	return out
+}
+
+// ipDelMac: l'IP di un indirizzo fisico. Gli UniFi si annunciano con quello accanto (uno in più) a quello che ha l'IP: in quel caso è una deduzione.
+func ipDelMac(ipDi map[string]string, m string) (ip string, accanto bool) {
+	if ip := ipDi[m]; ip != "" || len(m) != 17 {
+		return ip, false
+	}
+	n, err := strconv.ParseUint(strings.ReplaceAll(m, ":", ""), 16, 64)
+	if err != nil {
+		return "", false
+	}
+	for _, q := range []uint64{n - 1, n + 1} {
+		h := fmt.Sprintf("%012x", q&0xffffffffffff)
+		if ip := ipDi[h[:2]+":"+h[2:4]+":"+h[4:6]+":"+h[6:8]+":"+h[8:10]+":"+h[10:]]; ip != "" {
+			return ip, true
+		}
+	}
+	return "", false
 }
 
 // preparaSwitch: gli switch letti, senza doppioni, e chi è solo annunciato da loro; poi cosa si dice di ogni apparato.
@@ -139,17 +190,30 @@ func (a *analisi) preparaSwitch() {
 					v.Mac = l[0]
 				}
 				ip := v.ipUtile()
+				accanto := false
 				if ip == "" {
-					ip = ipDi[v.Mac]
+					if ip, accanto = ipDelMac(ipDi, v.Mac); nostri[ip] && ip != "" {
+						continue
+					}
+					if accanto {
+						if _, ok := a.dettoIP[ip]; !ok {
+							a.dettoIP[ip] = v
+						}
+					}
 				}
 				i := slices.IndexFunc(a.annunciati, func(y *switchLetto) bool {
 					return v.Mac != "" && y.Mac == v.Mac || ip != "" && y.IP == ip || v.Nome != "" && strings.EqualFold(y.Nome, v.Nome) && (v.Mac == "" || y.Mac == "" || v.Mac[:14] == y.Mac[:14])
 				})
 				if i < 0 {
-					a.annunciati = append(a.annunciati, &switchLetto{Annunciato: true, Ora: x.Ora, Nome: v.Nome, Modello: v.Modello, Mac: v.Mac, IP: ip, Porte: []portaSwitch{}})
+					a.annunciati = append(a.annunciati, &switchLetto{Annunciato: true, Ora: x.Ora, Nome: v.Nome, Modello: v.Modello, Mac: v.Mac, IP: ip, ipVicino: accanto, Porte: []portaSwitch{}})
 					continue
 				}
 				y := a.annunciati[i]
+				if y.IP == "" {
+					y.ipVicino = accanto
+				} else if ip == y.IP && !accanto {
+					y.ipVicino = false
+				}
 				for _, q := range []struct {
 					a *string
 					b string
