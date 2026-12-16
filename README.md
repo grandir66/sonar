@@ -92,6 +92,7 @@ A drawing of the ports: in use, slow, with errors, going to another switch. Clic
 | **Check port errors** | Reads the error counters of a switch twice and splits them by type (CRC, collisions, discards…): which are growing now, and the likely cause. |
 | **Scan ports** | Open ports, with service versions if `nmap` is installed. |
 | **Deep scan** | On up to 10 devices ticked in the list: computer name, domain, Windows version, databases, certificates, likely operating system, weak points, or all 65,535 ports. Needs `nmap`. |
+| **Read Proxmox** | With the root password, used once and never saved: nodes, virtual machines and containers, snapshots, storage, networks, backups and failed jobs, disk health, ZFS and RAID, temperatures, memory errors, serial numbers. Virtual machines are matched with the devices on the map. Read-only. |
 | **Find the Internet path** | The routers on the way to the Internet. |
 
 - *Read switches* and *Check port errors* need read-only SNMP v2c. The community is never saved.

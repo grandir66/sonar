@@ -223,6 +223,18 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 			return nil, err
 		}
 		return nil, s.aFondo(x)
+	case "/api/proxmox-chi":
+		var x struct{ Indirizzo string }
+		if err := leggi(&x); err != nil {
+			return nil, err
+		}
+		return presentaPx(x.Indirizzo)
+	case "/api/proxmox":
+		var x domandaPx
+		if err := leggi(&x); err != nil {
+			return nil, err
+		}
+		return nil, s.leggiProxmox(x)
 	case "/api/riconosci":
 		var x struct {
 			Apparati []string

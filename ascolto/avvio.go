@@ -16,6 +16,10 @@ import (
 
 func main() {
 	log.SetFlags(0)
+	if os.Getenv(variabileAskpass) != "" {
+		rispondiPassword()
+		return
+	}
 	casa, _ := os.UserHomeDir()
 	cart := filepath.Join(casa, "sonar")
 	if suWin {

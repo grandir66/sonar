@@ -739,12 +739,7 @@ func (a *analisi) aFondo() {
 				continue
 			}
 		}
-		if d.Rete != nil {
-			x := a.reti.m[*d.Rete].Tipi
-			x.metti(d.Tipo, x.di(d.Tipo)-1)
-			x.metti(t, x.di(t)+1)
-		}
-		d.Tipo, d.TipoDa = t, "from the Deep scan"
+		a.cambiaTipo(d, t, "from the Deep scan")
 	}
 }
 

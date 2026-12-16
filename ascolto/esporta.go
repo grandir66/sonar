@@ -358,6 +358,12 @@ func report(v *vistaRete, svg string, pagine []string) string {
 			tab([]string{"IP", "Name", "Problem", "From"}, q)
 		}
 	}
+	if len(v.Proxmox) > 0 {
+		for _, t := range tabellePx(v) {
+			p("<h2>Proxmox: %s</h2>", e(t.nome))
+			tab(t.titoli, t.righe)
+		}
+	}
 	for _, s := range pagine {
 		p(`<div class="mappa" style="break-before:page;break-after:auto">%s</div>`, s)
 	}
@@ -497,6 +503,11 @@ func (s *sessione) esporta(x disegni) (map[string]any, error) {
 		}
 		if len(r) > 1 {
 			file["port-errors.csv"] = tabellaCSV(r)
+		}
+	}
+	if len(v.Proxmox) > 0 {
+		for _, t := range tabellePx(v) {
+			file[t.file] = tabellaCSV(append([][]string{t.titoli}, t.righe...))
 		}
 	}
 	if x.Drawio != "" { // ogni volta un file nuovo: quello di prima può essere già stato sistemato a mano
