@@ -1,0 +1,764 @@
+package main
+
+// Lettura ATTIVA degli switch via SNMP: porte, tabella degli indirizzi, vicini LLDP e CDP, ARP. Solo lettura.
+// Da qui si ricavano i cavi e a quale porta è attaccato ogni apparato.
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+type portaSwitch struct {
+	I      int    `json:"i"`
+	Nome   string `json:"nome"`
+	Descr  string `json:"descr,omitempty"`
+	Note   string `json:"note,omitempty"` // la scritta messa da chi gestisce lo switch
+	Mac    string `json:"mac,omitempty"`
+	Accesa bool   `json:"accesa"`
+	Mbit   int    `json:"mbit,omitempty"`
+	Vlan   int    `json:"vlan,omitempty"`
+	Errori uint64 `json:"errori,omitempty"`
+	Pacch  uint64 `json:"pacchetti,omitempty"`
+	Fascio int    `json:"fascio,omitempty"` // porta logica (LAG) di cui fa parte
+}
+
+type vistoSwitch struct {
+	Mac   string `json:"mac"`
+	Vlan  int    `json:"vlan,omitempty"`
+	Porta int    `json:"porta"`
+}
+
+type vicinoSwitch struct {
+	Porta   int    `json:"porta"`
+	PortaN  string `json:"porta_nome,omitempty"` // quando il numero non si traduce in una porta
+	Nome    string `json:"nome"`
+	LoroP   string `json:"loro_porta"`
+	LoroD   string `json:"loro_descr,omitempty"`
+	Mac     string `json:"mac,omitempty"`
+	IP      string `json:"ip,omitempty"`
+	Modello string `json:"modello,omitempty"`
+	Ponte   bool   `json:"ponte,omitempty"` // dice di essere uno switch o un router
+	Da      string `json:"da"`
+}
+
+type switchLetto struct {
+	Ora     float64        `json:"ora"`
+	IP      string         `json:"ip"`
+	Nome    string         `json:"nome"`
+	Modello string         `json:"modello"`
+	Mac     string         `json:"mac,omitempty"`
+	Porte   []portaSwitch  `json:"porte"`
+	Visti   []vistoSwitch  `json:"visti"`
+	Vicini  []vicinoSwitch `json:"vicini"`
+	Altri   []string       `json:"altri,omitempty"` // altri indirizzi dello stesso apparato
+	arp     map[string]string
+}
+
+const (
+	oIF   = "1.3.6.1.2.1.2.2.1."
+	oIFX  = "1.3.6.1.2.1.31.1.1.1."
+	oPon  = "1.3.6.1.2.1.17."
+	oLLDP = "1.0.8802.1.1.2.1."
+	oCDP  = "1.3.6.1.4.1.9.9.23.1.2.1.1."
+)
+
+func leggiSwitch(ctx context.Context, indirizzo, com string) (*switchLetto, error) {
+	s, err := trovaStrada(ctx, indirizzo, com)
+	if err != nil {
+		return nil, err
+	}
+	defer s.c.Close()
+	x := &switchLetto{IP: strings.Split(indirizzo, ":")[0], arp: map[string]string{}, Porte: []portaSwitch{}, Visti: []vistoSwitch{}, Vicini: []vicinoSwitch{}}
+	v, err := s.uno(ctx, "1.3.6.1.2.1.1.1.0")
+	if err != nil {
+		return nil, err
+	}
+	x.Modello = v.testo()
+	// da qui in poi un errore si porta via il resto: mezza tabella darebbe cavi sbagliati
+	per := func(oid string) map[string]voce {
+		m := map[string]voce{}
+		if err == nil {
+			var l []voce
+			l, err = s.colonna(ctx, oid)
+			for _, q := range l {
+				m[q.idx] = q
+			}
+		}
+		return m
+	}
+	if v, e := s.uno(ctx, "1.3.6.1.2.1.1.5.0"); e == nil {
+		x.Nome = v.testo()
+	}
+	if v, e := s.uno(ctx, oPon+"1.1.0"); e == nil {
+		x.Mac = v.mac()
+	}
+	descr, fis, oper, errIn, errOut := per(oIF+"2"), per(oIF+"6"), per(oIF+"8"), per(oIF+"14"), per(oIF+"20")
+	nome, pacch, veloce, note := per(oIFX+"1"), per(oIFX+"7"), per(oIFX+"15"), per(oIFX+"18")
+	fascio := per("1.2.840.10006.300.43.1.2.1.1.13")
+	ponte, pvid := per(oPon+"1.4.1.2"), per(oPon+"7.1.4.5.1.1")
+	if err != nil {
+		return nil, err
+	}
+	for k, d := range descr {
+		i, _ := strconv.Atoi(k)
+		p := portaSwitch{I: i, Nome: cmp.Or(nome[k].testo(), d.testo(), "port "+k), Descr: d.testo(), Note: note[k].testo(), Mac: fis[k].mac(),
+			Accesa: oper[k].numero() == 1, Mbit: int(min(veloce[k].numero(), 1e7)), Errori: errIn[k].numero() + errOut[k].numero(), Pacch: pacch[k].numero()}
+		if f := int(fascio[k].numero()); f != i {
+			p.Fascio = f
+		}
+		x.Porte = append(x.Porte, p)
+	}
+	slices.SortFunc(x.Porte, func(a, b portaSwitch) int { return a.I - b.I })
+	// la porta del ponte ha un numero suo: si traduce, mai si indovina
+	traduci := func(m map[string]voce, k string) int { return int(m[k].numero()) }
+	for k, q := range pvid {
+		if i := x.porta(traduci(ponte, k)); i != nil {
+			i.Vlan = int(q.numero())
+		}
+	}
+	if err = x.tabella(ctx, s, per, &err, ponte); err != nil {
+		return nil, err
+	}
+	for k, q := range per("1.3.6.1.2.1.4.22.1.2") {
+		if _, ip, ok := strings.Cut(k, "."); ok && q.mac() != "" {
+			if a, e := netip.ParseAddr(ip); e == nil && a.Is4() && interno(ip) {
+				x.arp[ip] = q.mac()
+			}
+		}
+	}
+	x.vicini(per, ponte)
+	return x, err
+}
+
+func (x *switchLetto) porta(i int) *portaSwitch {
+	if n, ok := slices.BinarySearchFunc(x.Porte, i, func(p portaSwitch, i int) int { return p.I - i }); ok {
+		return &x.Porte[n]
+	}
+	return nil
+}
+
+// macIndice: gli ultimi sei numeri di un indice sono un indirizzo.
+func macIndice(p []string) string {
+	b := make([]byte, 6)
+	for i, t := range p {
+		n, err := strconv.Atoi(t)
+		if err != nil || n > 255 {
+			return ""
+		}
+		b[i] = byte(n)
+	}
+	if b[0]&1 != 0 {
+		return ""
+	}
+	return testoMac(b)
+}
+
+// tabella: quale indirizzo sta su quale porta. Prima quella con le VLAN, poi quella semplice.
+func (x *switchLetto) tabella(ctx context.Context, s *snmp, per func(string) map[string]voce, err *error, ponte map[string]voce) error {
+	vlanDi := map[string]int{} // tabella degli indirizzi → VLAN, quando lo switch le numera a modo suo
+	for k, q := range per(oPon + "7.1.4.2.1.3") {
+		if _, v, ok := strings.Cut(k, "."); ok {
+			vlanDi[strconv.FormatUint(q.numero(), 10)], _ = strconv.Atoi(v)
+		}
+	}
+	gia := map[vistoSwitch]bool{}
+	metti := func(m string, vlan int, porta voce, ponte map[string]voce) {
+		i := int(ponte[strconv.FormatUint(porta.numero(), 10)].numero())
+		if q := (vistoSwitch{m, vlan, i}); m != "" && i != 0 && !gia[q] {
+			gia[q] = true
+			x.Visti = append(x.Visti, q)
+		}
+	}
+	for k, q := range per(oPon + "7.1.2.2.1.2") {
+		if p := strings.Split(k, "."); len(p) == 7 {
+			v, ok := vlanDi[p[0]]
+			if !ok {
+				v, _ = strconv.Atoi(p[0])
+			}
+			metti(macIndice(p[1:]), v, q, ponte)
+		}
+	}
+	semplice := func(vlan int, per func(string) map[string]voce, ponte map[string]voce) {
+		for k, q := range per(oPon + "4.3.1.2") {
+			if p := strings.Split(k, "."); len(p) == 6 {
+				metti(macIndice(p), vlan, q, ponte)
+			}
+		}
+	}
+	if len(x.Visti) == 0 {
+		semplice(0, per, ponte)
+	}
+	// Cisco: una tabella per VLAN, e la VLAN si chiede nella comunità
+	if *err == nil && strings.Contains(strings.ToLower(x.Modello), "cisco") {
+		var vl []int
+		for k := range per("1.3.6.1.4.1.9.9.46.1.3.1.1.2") {
+			if _, v, ok := strings.Cut(k, "."); ok {
+				if n, _ := strconv.Atoi(v); n > 0 && (n < 1002 || n > 1005) {
+					vl = append(vl, n)
+				}
+			}
+		}
+		com := s.com
+		defer func() { s.com = com }()
+		for _, v := range vl {
+			s.com = com + "@" + strconv.Itoa(v)
+			perV := func(oid string) map[string]voce { // una VLAN che non risponde non toglie le altre
+				m := map[string]voce{}
+				l, _ := s.colonna(ctx, oid)
+				for _, q := range l {
+					m[q.idx] = q
+				}
+				return m
+			}
+			if p := perV(oPon + "1.4.1.2"); len(p) > 0 {
+				semplice(v, perV, p)
+			}
+		}
+	}
+	slices.SortFunc(x.Visti, func(a, b vistoSwitch) int {
+		return cmp.Or(a.Porta-b.Porta, a.Vlan-b.Vlan, strings.Compare(a.Mac, b.Mac))
+	})
+	return *err
+}
+
+func (x *switchLetto) vicini(per func(string) map[string]voce, ponte map[string]voce) {
+	const rem = oLLDP + "4.1.1."
+	telaioT, telaio, portaT, portaR := per(rem+"4"), per(rem+"5"), per(rem+"6"), per(rem+"7")
+	portaD, nome, descr, cap := per(rem+"8"), per(rem+"9"), per(rem+"10"), per(rem+"12")
+	locN, locD := per(oLLDP+"3.7.1.3"), per(oLLDP+"3.7.1.4")
+	ip := map[string]string{}
+	for k := range per(oLLDP + "4.2.1.3") {
+		if p := strings.Split(k, "."); len(p) == 9 && p[3] == "1" && p[4] == "4" {
+			ip[strings.Join(p[:3], ".")] = strings.Join(p[5:], ".")
+		}
+	}
+	for k, t := range telaio {
+		p := strings.Split(k, ".")
+		if len(p) != 3 {
+			continue
+		}
+		v := vicinoSwitch{Nome: nome[k].testo(), LoroD: portaD[k].testo(), Modello: descr[k].testo(), IP: ip[k], Da: "LLDP"}
+		if telaioT[k].numero() == 4 {
+			v.Mac = t.mac()
+		}
+		v.LoroP = portaR[k].testo()
+		if portaT[k].numero() == 3 {
+			v.LoroP = portaR[k].mac()
+		}
+		v.Nome = cmp.Or(v.Nome, v.Mac, t.testo())
+		if b := cap[k].b; len(b) > 0 {
+			v.Ponte = b[0]&0x28 != 0 && b[0]&0x14 == 0 || b[0]&0x08 != 0 // switch o router, non access point né telefono
+		}
+		// il nome scritto nella tabella locale è più sicuro del numero, che ogni marca intende a modo suo
+		n := strconv.Itoa(intero(p[1]))
+		v.Porta = cmp.Or(x.portaDetta(locN[n].testo()), x.portaDetta(locD[n].testo()), int(ponte[n].numero()))
+		if v.Porta == 0 {
+			v.PortaN = cmp.Or(locD[n].testo(), locN[n].testo(), n)
+		}
+		x.Vicini = append(x.Vicini, v)
+	}
+	cip, cporta, cpiatt, ccap := per(oCDP+"4"), per(oCDP+"7"), per(oCDP+"8"), per(oCDP+"9")
+	for k, q := range per(oCDP + "6") {
+		i, _, _ := strings.Cut(k, ".")
+		v := vicinoSwitch{Nome: q.testo(), LoroP: cporta[k].testo(), Modello: cpiatt[k].testo(), Da: "CDP"}
+		v.Porta, _ = strconv.Atoi(i)
+		if b := cip[k].b; len(b) == 4 {
+			v.IP = ip4(b)
+		}
+		if b := ccap[k].b; len(b) > 0 {
+			v.Ponte = b[len(b)-1]&0x09 != 0
+		}
+		// lo stesso vicino si annuncia spesso in tutti e due i modi
+		if !slices.ContainsFunc(x.Vicini, func(w vicinoSwitch) bool {
+			return w.Da == "LLDP" && w.Porta == v.Porta && (w.IP != "" && w.IP == v.IP || strings.EqualFold(w.Nome, v.Nome))
+		}) {
+			x.Vicini = append(x.Vicini, v)
+		}
+	}
+	slices.SortFunc(x.Vicini, func(a, b vicinoSwitch) int { return cmp.Or(a.Porta-b.Porta, strings.Compare(a.Nome, b.Nome)) })
+}
+
+// portaDetta: il numero della porta con quel nome, se è una sola.
+func (x *switchLetto) portaDetta(t string) int {
+	if t == "" {
+		return 0
+	}
+	for _, di := range []func(p portaSwitch) string{func(p portaSwitch) string { return p.Nome }, func(p portaSwitch) string { return p.Descr }, func(p portaSwitch) string { return p.Mac }, func(p portaSwitch) string { return p.Note }} {
+		n, i := 0, 0
+		for _, p := range x.Porte {
+			if strings.EqualFold(di(p), t) {
+				n, i = n+1, p.I
+			}
+		}
+		if n > 0 {
+			if n == 1 {
+				return i
+			}
+			return 0
+		}
+	}
+	return 0
+}
+
+func (s *sessione) leggiGliSwitch(indirizzi []string, com string) error {
+	var l []string
+	for _, x := range indirizzi {
+		x = strings.TrimSpace(x)
+		if x == "" || slices.Contains(l, x) {
+			continue
+		}
+		h := x
+		if a, p, err := net.SplitHostPort(x); err == nil {
+			if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+				return fmt.Errorf("invalid port in %s", x)
+			}
+			h = a
+		}
+		if a, err := netip.ParseAddr(h); err != nil || !a.Is4() || !interno(h) {
+			return fmt.Errorf("'%s' is not an internal network address", taglia(x, 40))
+		}
+		l = append(l, x)
+	}
+	if len(l) == 0 {
+		return errors.New("enter at least one address")
+	}
+	if len(l) > 200 {
+		return errors.New("200 switches at most per run")
+	}
+	com = strings.TrimSpace(com) // uno spazio copiato per sbaglio non si vede
+	if com == "" {
+		return errors.New("enter the read-only SNMP community")
+	}
+	s.Lock()
+	defer s.Unlock()
+	if err := s.stessoPosto(""); err != nil {
+		return err
+	}
+	s.stato.Lock()
+	vuoto := s.stato.S.Mac.n() == 0
+	s.stato.Unlock()
+	if vuoto {
+		return errors.New("run Find devices or listen first: switches are read on top of that map")
+	}
+	s.comincia(controllo{Cosa: "Read switches", Dove: elencoCorto(l), Con: "SNMP", Quanti: len(l)}, func(ctx context.Context, a *attivita, st *stato) error {
+		var g sync.WaitGroup
+		var m sync.Mutex
+		var letti []*switchLetto
+		var muti, rifiuti []string
+		posti := make(chan struct{}, 6)
+		for _, x := range l {
+			g.Go(func() {
+				posti <- struct{}{}
+				defer func() { <-posti }()
+				if ctx.Err() != nil {
+					return
+				}
+				c, basta := context.WithTimeout(ctx, 4*time.Minute)
+				defer basta()
+				w, err := leggiSwitch(c, x, com)
+				m.Lock()
+				defer m.Unlock()
+				if errors.Is(err, errRifiuta) {
+					rifiuti = append(rifiuti, x)
+				} else if err != nil {
+					muti = append(muti, x)
+				} else {
+					letti = append(letti, w)
+				}
+				s.avanza(a, len(letti)+len(muti)+len(rifiuti), len(letti))
+			})
+		}
+		g.Wait()
+		letti = senzaDoppi(letti)
+		st.aggiungiSwitch(letti)
+		s.avanza(a, len(l), len(letti))
+		if ctx.Err() != nil || len(muti)+len(rifiuti) == 0 {
+			return nil
+		}
+		slices.Sort(muti)
+		slices.Sort(rifiuti)
+		rif := fmt.Sprintf("SNMP is on but the community was rejected by %d of %d (%s): check the community, that it allows version 2c, and that the switch accepts this computer's address", len(rifiuti), len(l), elencoCorto(rifiuti))
+		if len(letti) == 0 && len(rifiuti) > 0 {
+			return errors.New(rif)
+		}
+		if len(letti) == 0 {
+			return errors.New("no switch replied: SNMP is off, or this computer is not allowed to read")
+		}
+		s.Lock()
+		var note []string
+		if len(muti) > 0 {
+			note = append(note, "no reply from: "+elencoCorto(muti))
+		}
+		if len(rifiuti) > 0 {
+			note = append(note, rif)
+		}
+		a.nota = strings.Join(note, "; ")
+		s.Unlock()
+		return nil
+	})
+	return nil
+}
+
+func elencoCorto(l []string) string {
+	if len(l) > 6 {
+		return strings.Join(l[:6], ", ") + fmt.Sprintf(" and %d more", len(l)-6)
+	}
+	return strings.Join(l, ", ")
+}
+
+// aggiungiSwitch mette nello stato ciò che gli switch sanno, compresi gli apparati che da qui non si sentono.
+func (s *stato) aggiungiSwitch(letti []*switchLetto) {
+	s.Lock()
+	defer s.Unlock()
+	t := float64(time.Now().Unix())
+	s.segna(t)
+	noti := map[string][]string{} // MAC → chiavi
+	for _, k := range s.S.Mac.chiavi {
+		_, m := divisa(k)
+		noti[m] = append(noti[m], k)
+	}
+	// la VLAN che da qui si sente senza tag è quella dove gli switch vedono gli apparati già noti
+	conti, nostra := map[int]int{}, 0
+	for _, x := range letti {
+		for _, v := range x.Visti {
+			if slices.Contains(noti[v.Mac], "0|"+v.Mac) {
+				conti[v.Vlan]++
+			}
+		}
+	}
+	for v, n := range conti {
+		if n > conti[nostra] || n == conti[nostra] && v < nostra {
+			nostra = v
+		}
+	}
+	for _, x := range letti {
+		x.Ora = t
+		s.S.Switch.metti(x.IP, x)
+		for _, v := range x.Visti {
+			if len(noti[v.Mac]) > 0 {
+				continue
+			}
+			vl := v.Vlan
+			if vl == nostra {
+				vl = 0
+			}
+			r, _ := s.rec(vl, v.Mac)
+			r.Tabella = t
+			noti[v.Mac] = []string{strconv.Itoa(vl) + "|" + v.Mac}
+		}
+	}
+	for _, x := range letti {
+		for ip, m := range x.arp {
+			for _, k := range noti[m] {
+				if r := s.S.Mac.di(k); r != nil && !r.IP.ha(ip) && r.IP.n() < 64 {
+					r.IP.metti(ip, &vistoIP{Primo: t, Ultimo: t, Via: "router"})
+				}
+			}
+		}
+		// nome e modello vanno anche sull'apparato
+		for _, k := range s.S.Mac.chiavi {
+			r, m := s.S.Mac.m[k], k[strings.Index(k, "|")+1:]
+			if m == x.Mac && m != "" || r.IP.ha(x.IP) || slices.ContainsFunc(x.Altri, r.IP.ha) {
+				s.info(r, "nome", x.Nome)
+				s.info(r, "modello", x.Modello)
+				if len(x.Visti) > 0 {
+					s.info(r, "ponte", "read via SNMP")
+				}
+			}
+		}
+	}
+	if len(letti) > 0 {
+		s.evento(plurale(len(letti), "switch")+" read", "")
+	}
+}
+
+// --- deduzioni ---
+
+// attacco: dove è attaccato un apparato.
+type attacco struct {
+	Switch string `json:"switch"`
+	Porta  string `json:"porta"`
+	Vlan   int    `json:"vlan"`
+	Con    int    `json:"con"`    // quanti altri indirizzi sulla stessa porta
+	Dietro string `json:"dietro"` // il vicino che si annuncia su quella porta
+	Certo  bool   `json:"certo"`
+}
+
+type portaVista struct {
+	portaSwitch
+	Vicino   string   `json:"vicino"`
+	VicinoP  string   `json:"vicino_porta"`
+	Verso    int      `json:"verso"` // un altro switch letto, -1 se nessuno
+	Apparati []string `json:"apparati"`
+	Quanti   int      `json:"quanti"`
+	Male     bool     `json:"male"`
+}
+
+type switchVisto struct {
+	ID      string       `json:"id"`
+	IP      string       `json:"ip"`
+	Nome    string       `json:"nome"`
+	Modello string       `json:"modello"`
+	Ora     float64      `json:"ora"`
+	Porte   []portaVista `json:"porte"`
+}
+
+type cavo struct {
+	A      int    `json:"a"`
+	B      int    `json:"b"` // -1: apparato che non abbiamo letto
+	NomeB  string `json:"nome_b"`
+	PortaA string `json:"porta_a"`
+	PortaB string `json:"porta_b"`
+	Mbit   int    `json:"mbit"`
+	Da     string `json:"da"`
+	ia, ib int
+}
+
+func (x *switchLetto) logica(i int) int {
+	if p := x.porta(i); p != nil && p.Fascio != 0 {
+		return p.Fascio
+	}
+	return i
+}
+
+func (x *switchLetto) nomePorta(i int) string {
+	if p := x.porta(i); p != nil {
+		return p.Nome
+	}
+	return "?"
+}
+
+func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
+	var sw []*switchLetto
+	for _, k := range a.S.Switch.tutte() {
+		sw = append(sw, a.S.Switch.m[k])
+	}
+	if len(sw) == 0 {
+		return []switchVisto{}, []cavo{}
+	}
+	suo, perIP, perNome := map[string]int{}, map[string]int{}, map[string]int{}
+	for i, x := range sw {
+		for _, p := range x.Porte {
+			if p.Mac != "" {
+				if j, ok := suo[p.Mac]; ok && j != i {
+					suo[p.Mac] = -1 // lo stesso indirizzo su due switch non identifica nessuno
+				} else {
+					suo[p.Mac] = i
+				}
+			}
+		}
+		perIP[x.IP] = i
+		for _, ip := range x.Altri {
+			perIP[ip] = i
+		}
+		if n := strings.ToLower(x.Nome); n != "" {
+			if _, ok := perNome[n]; ok {
+				perNome[n] = -1
+			} else {
+				perNome[n] = i
+			}
+		}
+	}
+	for i, x := range sw {
+		if x.Mac != "" {
+			suo[x.Mac] = i
+		}
+	}
+	chi := func(v vicinoSwitch) int {
+		if j, ok := suo[v.Mac]; ok && v.Mac != "" && j >= 0 {
+			return j
+		}
+		if j, ok := perIP[v.IP]; ok {
+			return j
+		}
+		if j, ok := perNome[strings.ToLower(v.Nome)]; ok {
+			return j
+		}
+		return -1
+	}
+
+	// verso quale switch porta ogni porta, secondo le tabelle e secondo gli annunci
+	verso := make([]map[int]map[int]bool, len(sw)) // switch → porta logica → switch visti da lì
+	macPorta := make([]map[int]map[string]bool, len(sw))
+	segna := func(i, p, j int) {
+		if verso[i][p] == nil {
+			verso[i][p] = map[int]bool{}
+		}
+		verso[i][p][j] = true
+	}
+	for i, x := range sw {
+		verso[i], macPorta[i] = map[int]map[int]bool{}, map[int]map[string]bool{}
+		for _, v := range x.Visti {
+			p := x.logica(v.Porta)
+			if macPorta[i][p] == nil {
+				macPorta[i][p] = map[string]bool{}
+			}
+			macPorta[i][p][v.Mac] = true
+			if j, ok := suo[v.Mac]; ok && j >= 0 && j != i {
+				segna(i, p, j)
+			}
+		}
+		for _, v := range x.Vicini {
+			if j := chi(v); j >= 0 && j != i && v.Porta != 0 {
+				segna(i, x.logica(v.Porta), j)
+			}
+		}
+	}
+
+	// i cavi annunciati: lo stesso si vede dai due capi
+	cavi := []cavo{}
+	for i, x := range sw {
+		for _, v := range x.Vicini {
+			j := chi(v)
+			if j == i || j < 0 && !v.Ponte {
+				continue
+			}
+			c := cavo{A: i, B: j, NomeB: v.Nome, Da: v.Da, ia: v.Porta, PortaA: cmp.Or(v.PortaN, x.nomePorta(v.Porta)), PortaB: cmp.Or(v.LoroP, v.LoroD)}
+			if p := x.porta(v.Porta); p != nil {
+				c.Mbit = p.Mbit
+			}
+			if j >= 0 {
+				c.NomeB = cmp.Or(sw[j].Nome, sw[j].IP)
+				c.ib = cmp.Or(sw[j].portaDetta(v.LoroP), sw[j].portaDetta(v.LoroD))
+				if c.ib != 0 {
+					c.PortaB = sw[j].nomePorta(c.ib)
+				}
+				if slices.ContainsFunc(cavi, func(q cavo) bool { // già visto dall'altro capo
+					return q.A == j && q.B == i && (q.ib == c.ia && c.ia != 0 || q.ia == c.ib && c.ib != 0)
+				}) {
+					continue
+				}
+				if n := slices.IndexFunc(cavi, func(q cavo) bool { return q.A == j && q.B == i && q.ib == 0 && c.ib == 0 }); n >= 0 {
+					cavi[n].ib, cavi[n].PortaB = c.ia, c.PortaA
+					continue
+				}
+			}
+			cavi = append(cavi, c)
+		}
+	}
+	// senza annunci: due switch che si vedono, e nessun terzo che stia in mezzo
+	vede := func(i, j int) int {
+		for p, l := range verso[i] {
+			if l[j] {
+				return p
+			}
+		}
+		return 0
+	}
+	for i := range sw {
+		for j := i + 1; j < len(sw); j++ {
+			if slices.ContainsFunc(cavi, func(c cavo) bool { return c.A == i && c.B == j || c.A == j && c.B == i }) {
+				continue
+			}
+			p, q := vede(i, j), vede(j, i)
+			if p == 0 || q == 0 {
+				continue
+			}
+			mezzo := false
+			for k := range sw {
+				mezzo = mezzo || k != i && k != j && verso[i][p][k] && verso[j][q][k]
+			}
+			if !mezzo {
+				c := cavo{A: i, B: j, NomeB: cmp.Or(sw[j].Nome, sw[j].IP), PortaA: sw[i].nomePorta(p), PortaB: sw[j].nomePorta(q), Da: "deduced from switch tables", ia: p, ib: q}
+				if w := sw[i].porta(p); w != nil {
+					c.Mbit = w.Mbit
+				}
+				cavi = append(cavi, c)
+			}
+		}
+	}
+
+	// ogni apparato sta sulla porta che non porta ad altri switch, e fra quelle la meno affollata
+	type posto struct{ i, p, vlan int }
+	meglio := map[string]posto{}
+	peso := func(q posto) int { return len(macPorta[q.i][q.p]) + min(len(verso[q.i][q.p]), 1)*1000000 }
+	for i, x := range sw {
+		for _, v := range x.Visti {
+			q := posto{i, x.logica(v.Porta), v.Vlan}
+			if m, ok := meglio[v.Mac]; !ok || peso(q) < peso(m) {
+				meglio[v.Mac] = q
+			}
+		}
+	}
+	vicinoDi := func(i, p int) *vicinoSwitch {
+		for n := range sw[i].Vicini {
+			if v := &sw[i].Vicini[n]; v.Porta != 0 && (v.Porta == p || sw[i].logica(v.Porta) == p) {
+				return v
+			}
+		}
+		return nil
+	}
+	sopra := map[[2]int][]string{}
+	for _, d := range a.disp {
+		m, ok := meglio[d.Mac]
+		if j, e := suo[d.Mac]; !ok || e && j >= 0 {
+			continue
+		}
+		x := sw[m.i]
+		d.Attacco = &attacco{Switch: cmp.Or(x.Nome, x.IP), Porta: x.nomePorta(m.p), Vlan: m.vlan, Con: len(macPorta[m.i][m.p]) - 1, Certo: len(verso[m.i][m.p]) == 0}
+		if v := vicinoDi(m.i, m.p); v != nil && v.Mac != d.Mac && !slices.Contains(d.IP, v.IP) && !strings.EqualFold(v.Nome, d.Nome) {
+			d.Attacco.Dietro = v.Nome
+		}
+		if d.Attacco.Certo {
+			sopra[[2]int{m.i, m.p}] = append(sopra[[2]int{m.i, m.p}], d.ID)
+		}
+	}
+
+	out := []switchVisto{}
+	for i, x := range sw {
+		w := switchVisto{IP: x.IP, Nome: x.Nome, Modello: x.Modello, Ora: x.Ora, Porte: []portaVista{}}
+		if d := a.perIP["|"+x.IP]; d != nil {
+			w.ID = d.ID
+		}
+		for _, p := range x.Porte {
+			q := portaVista{portaSwitch: p, Verso: -1, Apparati: append([]string{}, sopra[[2]int{i, p.I}]...), Quanti: len(macPorta[i][p.I])}
+			if v := vicinoDi(i, p.I); v != nil {
+				q.Vicino, q.VicinoP, q.Verso = v.Nome, cmp.Or(v.LoroP, v.LoroD), chi(*v)
+			}
+			for _, c := range cavi {
+				if c.A == i && c.ia == p.I && c.B >= 0 {
+					q.Verso, q.Vicino, q.VicinoP = c.B, c.NomeB, c.PortaB
+				} else if c.B == i && c.ib == p.I {
+					q.Verso, q.Vicino, q.VicinoP = c.A, cmp.Or(sw[c.A].Nome, sw[c.A].IP), c.PortaA
+				}
+			}
+			q.Male = p.Errori >= 100 && float64(p.Errori) > float64(p.Pacch)*0.001
+			w.Porte = append(w.Porte, q)
+		}
+		out = append(out, w)
+	}
+	return out, cavi
+}
+
+func (a *analisi) avvisiSwitch(sw []switchVisto, cavi []cavo) (out []avviso) {
+	id := func(i int) *string {
+		if sw[i].ID == "" {
+			return nil
+		}
+		return &sw[i].ID
+	}
+	for i, x := range sw {
+		for _, p := range x.Porte {
+			if p.Male {
+				out = append(out, avviso{Testo: fmt.Sprintf("%s, port %s: %d errors, check the cable or the network card", cmp.Or(x.Nome, x.IP), p.Nome, p.Errori), Grave: p.Errori >= 10000, Chiave: id(i)})
+			}
+		}
+	}
+	for _, c := range cavi {
+		if c.B >= 0 && c.Mbit > 0 && c.Mbit < 1000 {
+			out = append(out, avviso{Testo: fmt.Sprintf("Slow link between %s and %s: %d Mbit/s", cmp.Or(sw[c.A].Nome, sw[c.A].IP), c.NomeB, c.Mbit), Grave: true, Chiave: id(c.A)})
+		} else if c.B < 0 {
+			out = append(out, avviso{Testo: fmt.Sprintf("%s is connected to %s but was not read", c.NomeB, cmp.Or(sw[c.A].Nome, sw[c.A].IP)), Chiave: id(c.A)})
+		}
+	}
+	return
+}

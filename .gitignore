@@ -1,0 +1,6 @@
+dist/
+.DS_Store
+*.pcap
+*.pcapng
+session.json
+ascolto.json

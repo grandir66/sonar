@@ -1,0 +1,16 @@
+@page{size:A4 landscape;margin:12mm}
+body{font:10pt Signika,Helvetica,Arial,sans-serif;color:#14263a;margin:0}
+h1{font-size:20pt;margin:0 0 4pt}
+h2{font-size:14pt;border-bottom:1.5pt solid #1b7fa8;margin:16pt 0 6pt;break-after:avoid}
+h3{break-after:avoid;margin:10pt 0 4pt}
+table{border-collapse:collapse;width:100%;font-size:9pt}
+th{background:#14263a;color:#fff;text-align:left}
+th,td{padding:3pt 5pt;border:.5pt solid #c3d0db;overflow-wrap:anywhere}
+tr{break-inside:avoid}
+h2+table td:nth-child(3){overflow-wrap:normal}
+.fitto table{font-size:7.5pt}
+.fitto td,.fitto th{padding:1.5pt 4pt}
+.fitto td:nth-child(2),.fitto td:nth-child(4){white-space:nowrap}
+.mappa svg{width:100%;height:auto;max-height:148mm}
+.mappa{break-after:page}
+.nuova{break-before:page}

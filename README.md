@@ -1,0 +1,53 @@
+# Sonar
+
+Passive network listening with a live map, for Mac and Linux. Sonar listens to the announcements every device makes and draws networks, VLANs, routers and devices as it finds them. It also runs a few active scans, only when you ask.
+
+## Download
+
+Get the latest files from [Releases](https://github.com/grandir66/sonar/releases/latest).
+
+| File | For |
+| --- | --- |
+| `Sonar-mac.zip` | Mac with macOS 13 or later, Apple and Intel |
+| `sonar-linux-amd64` | Linux on normal PCs and servers |
+| `sonar-linux-arm64` | Linux on ARM (Raspberry Pi and similar) |
+
+**Mac**: unzip and drag Sonar to Applications. The app is not signed with an Apple account, so macOS blocks it the first time: allow it in System Settings, Privacy & Security, "Open Anyway". When you press Start, macOS may ask for the administrator password, needed to read network traffic.
+
+**Linux**: needs `tcpdump`. Then:
+
+```bash
+chmod +x sonar-linux-amd64 && sudo ./sonar-linux-amd64
+```
+
+Sonar prints a local address to open in the browser. The page is only reachable from the same computer.
+
+Optional: `nmap` for service versions in port scans, Chrome, Edge or Chromium for the PDF report.
+
+## What it does
+
+- **Listen**: passive, never transmits. On a normal port it hears announcements only; on a mirror port it also shows who talks to whom.
+- **Find devices**: ARP search on the network this computer is connected to.
+- **Identify devices**: asks for name, model and services (mDNS, SSDP, NetBIOS, DNS, web page title). Never tries passwords.
+- **Read switches**: links between switches, ports, errors and which port each device is plugged into. Needs read-only SNMP v2c. The community is never saved.
+- **Scan ports**: open ports, with versions if `nmap` is installed.
+- **Compare**: what is new, missing or changed since an earlier session.
+- **Export**: PDF, PNG, HTML and CSV.
+
+Device types are likely guesses, based on announcements and network card vendors.
+
+## Use it responsibly
+
+The active scans transmit and ask for confirmation first. Run them only on networks you own or are authorised to test: security systems may report them as an attack. Industrial devices that Sonar recognises are only scanned one at a time, because some PLCs freeze when queried.
+
+Sessions stay on your computer and contain details of the network: treat them as confidential.
+
+## Build
+
+Needs Go 1.27 or later. No external libraries.
+
+```bash
+go build -o sonar ./ascolto
+```
+
+On a Mac, `bash scripts/costruisci.sh` builds the app and the Linux files into `dist/` (Apple command line tools needed). Code comments are in Italian.
