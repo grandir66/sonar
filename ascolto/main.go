@@ -222,6 +222,15 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 			return nil, err
 		}
 		return nil, s.leggiGliSwitch(x.Indirizzi, x.Comunita, x.Vicini, x.Riprendi)
+	case "/api/errori":
+		var x struct {
+			Porta, Indirizzo, Comunita string
+			Secondi                    int
+		}
+		if err := leggi(&x); err != nil {
+			return nil, err
+		}
+		return nil, s.controllaErrori(x.Porta, x.Indirizzo, x.Comunita, x.Secondi)
 	case "/api/confronta":
 		var x struct{ Con string }
 		if err := leggi(&x); err != nil {

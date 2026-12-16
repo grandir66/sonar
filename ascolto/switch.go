@@ -68,6 +68,7 @@ type switchLetto struct {
 	Reti       []reteSwitch `json:"reti,omitempty"`
 	// chi dice di esserci nella stessa rete, senza sapere su quale porta
 	Annunciati []vicinoSwitch `json:"annunciati,omitempty"`
+	Errori     *letturaErrori `json:"controllo_errori,omitempty"`
 	arp        []voceARP
 }
 
@@ -446,6 +447,9 @@ func (s *stato) aggiungiSwitch(letti []*switchLetto) {
 	}
 	for _, x := range letti {
 		x.Ora = t
+		if v := s.S.Switch.di(x.IP); v != nil && x.Errori == nil { // rileggere lo switch non butta l'ultimo controllo degli errori
+			x.Errori = v.Errori
+		}
 		s.S.Switch.metti(x.IP, x)
 		for _, v := range x.Visti {
 			if len(noti[v.Mac]) > 0 {
@@ -543,16 +547,17 @@ type portaVista struct {
 }
 
 type switchVisto struct {
-	ID         string       `json:"id"`
-	IP         string       `json:"ip"`
-	Nome       string       `json:"nome"`
-	Modello    string       `json:"modello"`
-	Ora        float64      `json:"ora"`
-	Porte      []portaVista `json:"porte"`
-	Reti       []reteSwitch `json:"reti,omitempty"`
-	Annunciato bool         `json:"annunciato,omitempty"`
-	IPVicino   bool         `json:"ip_vicino,omitempty"` // indirizzo dedotto, non annunciato
-	Dietro     []string     `json:"dietro,omitempty"`    // apparati che stanno da qualche parte dietro di lui
+	ID         string         `json:"id"`
+	IP         string         `json:"ip"`
+	Nome       string         `json:"nome"`
+	Modello    string         `json:"modello"`
+	Ora        float64        `json:"ora"`
+	Porte      []portaVista   `json:"porte"`
+	Reti       []reteSwitch   `json:"reti,omitempty"`
+	Annunciato bool           `json:"annunciato,omitempty"`
+	IPVicino   bool           `json:"ip_vicino,omitempty"` // indirizzo dedotto, non annunciato
+	Errori     *letturaErrori `json:"controllo_errori,omitempty"`
+	Dietro     []string       `json:"dietro,omitempty"` // apparati che stanno da qualche parte dietro di lui
 }
 
 type cavo struct {
@@ -883,7 +888,7 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 
 	out := []switchVisto{}
 	for i, x := range sw {
-		w := switchVisto{IP: x.IP, Nome: x.Nome, Modello: x.Modello, Ora: x.Ora, Porte: []portaVista{}, Reti: x.Reti, Annunciato: x.Annunciato, IPVicino: x.ipVicino, Dietro: dietro[i]}
+		w := switchVisto{IP: x.IP, Nome: x.Nome, Modello: x.Modello, Ora: x.Ora, Porte: []portaVista{}, Reti: x.Reti, Annunciato: x.Annunciato, IPVicino: x.ipVicino, Dietro: dietro[i], Errori: x.Errori}
 		if d := a.perIP["|"+x.IP]; d != nil {
 			w.ID = d.ID
 		}
@@ -915,8 +920,19 @@ func (a *analisi) avvisiSwitch(sw []switchVisto, cavi []cavo) (out []avviso) {
 		return &sw[i].ID
 	}
 	for i, x := range sw {
+		guardate := map[int]bool{} // dove si è misurato vale la misura, non il totale di sempre
+		if x.Errori != nil {
+			for _, p := range x.Porte {
+				guardate[p.I] = true
+			}
+			for _, p := range x.Errori.Porte {
+				if v := p.Voci[0]; v.Grave {
+					out = append(out, avviso{Testo: fmt.Sprintf("%s, port %s: %s errors are increasing, %d in %d seconds", cmp.Or(x.Nome, x.IP), p.Nome, v.Tipo, v.Piu, x.Errori.Secondi), Grave: true, Chiave: id(i)})
+				}
+			}
+		}
 		for _, p := range x.Porte {
-			if p.Male {
+			if p.Male && !guardate[p.I] {
 				out = append(out, avviso{Testo: fmt.Sprintf("%s, port %s: %d errors, check the cable or the network card", cmp.Or(x.Nome, x.IP), p.Nome, p.Errori), Grave: p.Errori >= 10000, Chiave: id(i)})
 			}
 		}

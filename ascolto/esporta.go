@@ -172,6 +172,13 @@ func csvLegami(v *vistaRete) []byte {
 	return tabellaCSV(out)
 }
 
+func se2(x bool, t string) string {
+	if x {
+		return t
+	}
+	return ""
+}
+
 func se(x bool) string {
 	if x {
 		return "yes"
@@ -266,6 +273,13 @@ func report(v *vistaRete, svg string, pagine []string) string {
 		}
 		p("<h2>Switch ports</h2>")
 		tab(titoliPorte, r)
+		for _, x := range v.Switch {
+			if x.Errori != nil {
+				p("<h2>Port errors of %s</h2><p>Two readings %d seconds apart. %d ports without relevant errors.%s</p>", e(cmp.Or(x.Nome, x.IP)), x.Errori.Secondi, x.Errori.Sane,
+					e(se2(len(x.Errori.Mancano) > 0, " Not provided by this switch: "+strings.Join(x.Errori.Mancano, ", ")+".")))
+				tab(titoliErrori, righeErrori(x))
+			}
+		}
 	}
 	p("<h2>To check</h2>")
 	if len(v.Avvisi) == 0 {
@@ -425,6 +439,13 @@ func (s *sessione) esporta(x disegni) (map[string]any, error) {
 			r = append(r, righePorte(x, perID(v))...)
 		}
 		file["switch-ports.csv"] = tabellaCSV(r)
+		r = [][]string{titoliErrori}
+		for _, x := range v.Switch {
+			r = append(r, righeErrori(x)...)
+		}
+		if len(r) > 1 {
+			file["port-errors.csv"] = tabellaCSV(r)
+		}
 	}
 	if conf != nil && conf.di == st {
 		file["comparison.csv"] = csvConfronto(conf)
