@@ -930,8 +930,18 @@ func (a *analisi) router(rout *ordinata[[]*dispositivo]) []router {
 			r.IP = append(r.IP, d.IP[:min(1, len(d.IP))]...)
 		}
 		for _, id := range a.reti.chiavi {
-			if slices.ContainsFunc(a.reti.m[id].Gateway, func(g gateway) bool { return slices.Contains(g.Mac, m) }) {
-				r.Reti = append(r.Reti, id)
+			// chi è già un router ed è la sorgente dell'indirizzo del gateway lo è anche di questa rete, pure se lì non ha mai risposto a una richiesta ARP
+			e := a.reti.m[id]
+			qui := a.S.Mac.di(strconv.Itoa(e.Vlan) + "|" + m)
+			for _, g := range e.Gateway {
+				suo := len(g.Mac) == 0 && qui != nil && qui.IP.ha(g.IP)
+				if suo && !slices.Contains(r.IP, g.IP) {
+					r.IP = append(r.IP, g.IP)
+				}
+				if suo || slices.Contains(g.Mac, m) {
+					r.Reti = append(r.Reti, id)
+					break
+				}
 			}
 		}
 		slices.Sort(r.Reti)

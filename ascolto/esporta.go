@@ -9,9 +9,11 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"encoding/csv"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -392,9 +394,35 @@ func pdf(origine, dest string) bool {
 	return false
 }
 
+// drawioBuono: un solo documento XML di draw.io, ben formato. I testi presi dalla rete arrivano già protetti due volte, per l'XML e per l'HTML delle scritte.
+func drawioBuono(s string) bool {
+	d, primo := xml.NewDecoder(strings.NewReader(s)), true
+	for {
+		t, err := d.Token()
+		if err == io.EOF {
+			return !primo
+		}
+		if err != nil {
+			return false
+		}
+		if e, ok := t.(xml.StartElement); ok {
+			if primo && e.Name.Local != "mxfile" {
+				return false
+			}
+			primo = false
+			for _, a := range e.Attr {
+				if (a.Name.Local == "label" || a.Name.Local == "value") && reDisegnoCattivo.MatchString(a.Value) {
+					return false
+				}
+			}
+		}
+	}
+}
+
 type disegni struct {
 	Svg, Svg2, Png, Png2 string
 	Pagine               []string
+	Drawio               string
 }
 
 // solo dentro i tag: un nome di apparato può contenere qualunque testo, ma lì è già protetto
@@ -413,6 +441,9 @@ func (s *sessione) esporta(x disegni) (map[string]any, error) {
 		if png[i], err = base64.StdEncoding.DecodeString(b); err != nil || len(b) == 0 {
 			return nil, errors.New("invalid image")
 		}
+	}
+	if x.Drawio != "" && !drawioBuono(x.Drawio) {
+		return nil, errors.New("invalid drawing")
 	}
 	s.Lock()
 	st := s.stato
@@ -446,6 +477,9 @@ func (s *sessione) esporta(x disegni) (map[string]any, error) {
 		if len(r) > 1 {
 			file["port-errors.csv"] = tabellaCSV(r)
 		}
+	}
+	if x.Drawio != "" { // ogni volta un file nuovo: quello di prima può essere già stato sistemato a mano
+		file["network "+time.Now().Format("2006-01-02 15.04.05")+".drawio"] = []byte(x.Drawio)
 	}
 	if conf != nil && conf.di == st {
 		file["comparison.csv"] = csvConfronto(conf)

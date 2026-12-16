@@ -85,3 +85,17 @@ func TestConfrontoPerApparato(t *testing.T) {
 	x := condizioni(vista(ieri.S), vista(oggi.S))
 	uguale(t, x[3].Nota, "Ports and links cannot be compared")
 }
+
+func TestDrawioBuono(t *testing.T) {
+	for s, vuole := range map[string]bool{
+		`<mxfile><diagram><mxCell value="&lt;b&gt;PC&lt;/b&gt;"/></diagram></mxfile>`:  true,
+		`<mxfile><mxCell value="&lt;b&gt;&amp;lt;script&amp;gt;&lt;/b&gt;"/></mxfile>`: true, // un nome ostile, protetto
+		`<mxfile><mxCell value="&lt;script&gt;x&lt;/script&gt;"/></mxfile>`:            false,
+		`<mxfile><object label="&lt;img src=x onerror=alert(1)&gt;"/></mxfile>`:        false,
+		`<html></html>`: false, `<mxfile>`: false, ``: false,
+	} {
+		if drawioBuono(s) != vuole {
+			t.Error(s)
+		}
+	}
+}

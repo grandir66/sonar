@@ -58,7 +58,7 @@ Optional: `nmap` for service versions in port scans, Chrome, Edge or Chromium fo
 - **Scan ports**: open ports, with versions if `nmap` is installed.
 - **Sessions**: every session is saved. Reopen it later, continue its scans or pass its `session.json` to a colleague.
 - **Compare**: what is new, missing or changed since an earlier session.
-- **Export**: PDF, PNG, HTML and CSV.
+- **Export**: PDF, PNG, HTML, CSV and an editable draw.io file.
 
 Device types are likely guesses, based on announcements and network card vendors.
 
