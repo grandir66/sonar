@@ -42,6 +42,10 @@ The active scans transmit and ask for confirmation first. Run them only on netwo
 
 Sessions stay on your computer and contain details of the network: treat them as confidential.
 
+## License
+
+Free to use, also for business. Modifying the code, reusing parts of it and redistributing it are not allowed: see [LICENSE](LICENSE). The source is public so that you can check what the program does.
+
 ## Build
 
 Needs Go 1.27 or later. No external libraries.
