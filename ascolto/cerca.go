@@ -278,7 +278,7 @@ func (s *sessione) stessoPosto(p string) error {
 	return nil
 }
 
-func (s *sessione) cercaApparati(p, titolo string, reti []reteCerca) error {
+func (s *sessione) cercaApparati(p string, di etichetta, reti []reteCerca) error {
 	l, tot, err := controllaReti(reti)
 	if err != nil {
 		return err
@@ -305,7 +305,8 @@ func (s *sessione) cercaApparati(p, titolo string, reti []reteCerca) error {
 	vuoto := s.stato.S.Mac.n() == 0
 	s.stato.Unlock()
 	if vuoto && !s.vivo() {
-		s.stato, s.dir, s.porta, s.errore, s.numero = nuovoStato(taglia(titolo, 80)), "", p, "", s.numero+1
+		s.stato, s.dir, s.origine, s.porta, s.errore, s.numero = nuovoStato(""), "", "", p, "", s.numero+1
+		s.stato.S.etichetta = di.pulita()
 		s.stato.S.Gateway = gatewayLocale(p)
 		s.stato.S.Mio = macDi(p)
 	}

@@ -397,6 +397,8 @@ type sessione struct {
 	att           *attivita
 	nAtt          int
 	conf          *confronto
+	origine       string // la sessione salvata che si sta guardando, finché non se ne scrive una copia
+	indice        indice
 	vecchia       string // dove salvava la versione italiana
 	avviata, fine time.Time
 }
@@ -413,7 +415,7 @@ var reNomeCartella = regexp.MustCompile(`[^\p{L}\p{N}_ .,-]`)
 func (s *sessione) cartella() (string, error) {
 	if s.dir == "" {
 		s.stato.Lock()
-		t := strings.Trim(reNomeCartella.ReplaceAllString(s.stato.S.Titolo, ""), " .")
+		t := strings.Trim(reNomeCartella.ReplaceAllString(s.stato.S.chiamata(), ""), " .")
 		s.stato.Unlock()
 		d := filepath.Join(s.base, strings.TrimSpace(time.Now().Format("2006-01-02 15.04.05")+" "+taglia(t, 60)))
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -452,7 +454,7 @@ func (s *sessione) scrivi() (string, error) {
 	return f, os.Rename(f+".tmp", f)
 }
 
-func (s *sessione) avvia(p string, minuti int, titolo string, tutto bool) error {
+func (s *sessione) avvia(p string, minuti int, di etichetta, tutto bool) error {
 	s.Lock()
 	defer s.Unlock()
 	if s.vivo() {
@@ -482,7 +484,8 @@ func (s *sessione) avvia(p string, minuti int, titolo string, tutto bool) error 
 			fl = filtro + " or not ether host " + mio
 		}
 	}
-	st := nuovoStato(taglia(titolo, 80))
+	st := nuovoStato("")
+	st.S.etichetta = di.pulita()
 	st.S.Tutto = tutto
 	st.S.Gateway = gatewayLocale(p)
 	st.S.Mio = macDi(p)
@@ -490,7 +493,7 @@ func (s *sessione) avvia(p string, minuti int, titolo string, tutto bool) error 
 	if err != nil {
 		return err
 	}
-	s.stato, s.dir, s.porta, s.errore, s.cat, s.numero = st, "", p, "", c, s.numero+1
+	s.stato, s.dir, s.origine, s.porta, s.errore, s.cat, s.numero = st, "", "", p, "", c, s.numero+1
 	s.avviata, s.fine = time.Now(), time.Time{}
 	if minuti > 0 {
 		s.fine = s.avviata.Add(time.Duration(minuti) * time.Minute)
@@ -598,7 +601,7 @@ func (s *sessione) apri(b []byte, nome string) (err error) {
 	} else if st, err = apriCattura(b); err != nil {
 		return err
 	}
-	if st.S.Titolo == "" {
+	if st.S.chiamata() == "" {
 		n := filepath.Base(nome)
 		for _, x := range []string{".json", ".pcap", ".pcapng", ".cap"} { // in una cartella «2026-12-16 10.12.00 sede» il punto non è un'estensione
 			n = strings.TrimSuffix(n, x)
@@ -615,7 +618,7 @@ func (s *sessione) apri(b []byte, nome string) (err error) {
 		}
 	}
 	vista(st.S)
-	s.stato, s.dir, s.errore, s.porta, s.numero = st, "", "", "", s.numero+1
+	s.stato, s.dir, s.origine, s.errore, s.porta, s.numero = st, "", "", "", "", s.numero+1
 	return nil
 }
 

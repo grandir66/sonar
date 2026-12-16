@@ -96,7 +96,7 @@ func (s *sessione) situazione(da string) map[string]any {
 
 type correzioneChiesta struct {
 	Mac, Nome, Tipo string
-	Rete, Titolo    *string
+	Rete            *string
 }
 
 func (s *sessione) correggi(x correzioneChiesta) error {
@@ -108,8 +108,6 @@ func (s *sessione) correggi(x correzioneChiesta) error {
 	switch {
 	case x.Rete != nil:
 		d.NomiReti.metti(*x.Rete, taglia(x.Nome, 60))
-	case x.Titolo != nil:
-		d.Titolo = taglia(*x.Titolo, 80)
 	default:
 		if x.Tipo != "" && !slices.Contains(nomiTipi, x.Tipo) {
 			return errors.New("unknown type")
@@ -147,15 +145,16 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 	switch r.URL.Path {
 	case "/api/avvia":
 		var x struct {
-			Porta, Titolo string
-			Minuti        json.Number
-			Tutto         bool
+			etichetta
+			Porta  string
+			Minuti json.Number
+			Tutto  bool
 		}
 		if err := leggi(&x); err != nil {
 			return nil, err
 		}
 		m, _ := x.Minuti.Int64()
-		return nil, s.avvia(x.Porta, int(max(0, min(m, 60*24*365))), x.Titolo, x.Tutto)
+		return nil, s.avvia(x.Porta, int(max(0, min(m, 60*24*365))), x.etichetta, x.Tutto)
 	case "/api/ferma":
 		s.ferma()
 		return nil, nil
@@ -177,7 +176,28 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return nil, s.apri(f, x.Nome)
+		if err := s.apri(f, x.Nome); err != nil {
+			return nil, err
+		}
+		s.Lock()
+		s.origine = x.Nome
+		s.Unlock()
+		return nil, nil
+	case "/api/sessioni":
+		var x struct{ Cerca string }
+		if err := leggi(&x); err != nil {
+			return nil, err
+		}
+		return map[string]any{"sessioni": s.elenco(x.Cerca)}, nil
+	case "/api/etichetta":
+		var x struct {
+			Nome string // vuoto: quella aperta
+			etichetta
+		}
+		if err := leggi(&x); err != nil {
+			return nil, err
+		}
+		return nil, s.etichetta(x.Nome, x.etichetta.pulita())
 	case "/api/riprendi":
 		var x struct{ Porta string }
 		if err := leggi(&x); err != nil {
@@ -186,13 +206,14 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 		return nil, s.riprendi(x.Porta)
 	case "/api/cerca":
 		var x struct {
-			Porta, Titolo string
-			Reti          []reteCerca
+			etichetta
+			Porta string
+			Reti  []reteCerca
 		}
 		if err := leggi(&x); err != nil {
 			return nil, err
 		}
-		return nil, s.cercaApparati(x.Porta, x.Titolo, x.Reti)
+		return nil, s.cercaApparati(x.Porta, x.etichetta, x.Reti)
 	case "/api/controlla":
 		var x struct {
 			Apparati []string
@@ -303,8 +324,6 @@ func gestore(s *sessione, gettone string) http.Handler {
 			rispondiJSON(w, 200, map[string]any{"porte": porte(), "tipi": nomiTipi, "senza_password": senzaPassword(), "nmap": trova("nmap") != ""})
 		case "/api/rete":
 			rispondiJSON(w, 200, s.daCercare(r.URL.Query().Get("porta")))
-		case "/api/salvati":
-			rispondiJSON(w, 200, map[string]any{"salvati": s.salvati()})
 		case "/api/stato":
 			rispondiJSON(w, 200, s.situazione(r.URL.Query().Get("da")))
 		case "/report":

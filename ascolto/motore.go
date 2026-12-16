@@ -95,8 +95,27 @@ type coppia struct {
 	App    string  `json:"app,omitempty"`
 }
 
-// dati è ciò che si salva in ascolto.json.
+// etichetta: di chi è la rete. Due testi liberi dentro la sessione, nessuna anagrafica.
+type etichetta struct {
+	Cliente string `json:"cliente,omitempty"`
+	Sede    string `json:"sede,omitempty"`
+}
+
+func (e etichetta) pulita() etichetta {
+	return etichetta{taglia(strings.TrimSpace(e.Cliente), 80), taglia(strings.TrimSpace(e.Sede), 80)}
+}
+
+// chiamata: come chiamare la sessione in cartelle, disegni e report.
+func (s *dati) chiamata() string {
+	if s.etichetta == (etichetta{}) {
+		return s.Titolo
+	}
+	return strings.Trim(s.Cliente+", "+s.Sede, ", ")
+}
+
+// dati è ciò che si salva nel file della sessione.
 type dati struct {
+	etichetta
 	Versione    int                          `json:"versione_file"`
 	Titolo      string                       `json:"titolo"`
 	Inizio      *float64                     `json:"inizio"`

@@ -309,6 +309,8 @@ type vicinoSTP struct {
 
 type vistaRete struct {
 	Titolo      string              `json:"titolo"`
+	Cliente     string              `json:"cliente"`
+	Sede        string              `json:"sede"`
 	Inizio      *float64            `json:"inizio"`
 	Ora         float64             `json:"ora"`
 	Pacchetti   int                 `json:"pacchetti"`
@@ -372,7 +374,7 @@ func vista(s *dati) *vistaRete {
 	prot := a.protocolli()
 	a.descriviReti()
 
-	v := &vistaRete{Titolo: s.Titolo, Inizio: s.Inizio, Pacchetti: s.Pacchetti, Illeggibili: s.Illeggibili, Vlan: []conta{},
+	v := &vistaRete{Titolo: s.chiamata(), Cliente: s.Cliente, Sede: s.Sede, Inizio: s.Inizio, Pacchetti: s.Pacchetti, Illeggibili: s.Illeggibili, Vlan: []conta{},
 		Dispositivi: a.disp, Router: a.router(rout), Vicini: []*ordinata[string]{}, Stp: []vicinoSTP{}, Protocolli: prot,
 		Servizi: a.servizi[:min(len(a.servizi), 400)], Legami: []*legame{}, Tutto: s.Tutto, Persi: s.Persi, CoppiePerse: s.CoppiePerse,
 		Percorso: slices.Clone(s.Percorso), Reti: []*rete{}, Controlli: append([]controllo{}, s.Controlli...)}

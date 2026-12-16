@@ -436,7 +436,7 @@ func (s *sessione) controllaErrori(porta, indirizzo, com string, secondi int) er
 	vuoto := s.stato.S.Mac.n() == 0
 	s.stato.Unlock()
 	if vuoto && !s.vivo() { // ci si può collegare subito allo switch, senza ascoltare prima
-		s.stato, s.dir, s.porta, s.errore, s.numero = nuovoStato("port errors "+ip), "", porta, "", s.numero+1
+		s.stato, s.dir, s.origine, s.porta, s.errore, s.numero = nuovoStato("port errors "+ip), "", "", porta, "", s.numero+1
 		s.stato.S.Gateway, s.stato.S.Mio = gatewayLocale(porta), macDi(porta)
 	}
 	s.comincia(controllo{Cosa: "Check port errors", Dove: ip, Con: "SNMP", Quanti: secondi}, func(ctx context.Context, a *attivita, st *stato) error {

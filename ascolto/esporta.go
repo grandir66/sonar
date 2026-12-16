@@ -101,7 +101,7 @@ func (d *dispositivo) dove(i int) string {
 func csvConfronto(c *confronto) []byte {
 	r := [][]string{{"What", "Device", "IP", "MAC", "Type", "Before", "Now"}}
 	for _, x := range c.Righe {
-		r = append(r, []string{x.Cosa, x.Chi, x.IP, x.Mac, x.Tipo, x.Prima, x.Ora})
+		r = append(r, []string{map[string]string{"nuovo": "New", "cambiato": "Changed", "manca": "Not seen now"}[x.Cosa], x.Chi, x.IP, x.Mac, x.Tipo, x.Prima, x.Ora})
 	}
 	return tabellaCSV(r)
 }
