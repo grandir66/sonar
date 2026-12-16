@@ -577,6 +577,10 @@ func (p *proxmoxLetto) trovaProblemi() {
 	if !p.Quorum {
 		dice(true, 0, "Proxmox cluster %s has no quorum", p.Nome)
 	}
+	vmware := p.Prodotto == prodVMware
+	if vmware {
+		p.problemiVMware(dice)
+	}
 	versioni := []string{}
 	for _, n := range p.Nodi {
 		if !n.Acceso {
@@ -589,7 +593,7 @@ func (p *proxmoxLetto) trovaProblemi() {
 		if !slices.Contains(versioni, n.Versione) {
 			versioni = append(versioni, n.Versione)
 		}
-		if g, _ := strconv.Atoi(strings.Split(n.Versione, ".")[0]); g > 0 && g < 9 {
+		if g, _ := strconv.Atoi(strings.Split(n.Versione, ".")[0]); !vmware && g > 0 && g < 9 {
 			dice(false, 0, "%s: Proxmox %s no longer gets updates", n.Nome, n.Versione)
 		}
 		if n.Ram > 0 && n.RamUsata/n.Ram >= .95 {
@@ -610,7 +614,7 @@ func (p *proxmoxLetto) trovaProblemi() {
 		}
 	}
 	if len(versioni) > 1 {
-		dice(false, 0, "Proxmox cluster %s: the nodes have different versions (%s)", p.Nome, strings.Join(versioni, ", "))
+		dice(false, 0, "%s %s: the nodes have different versions (%s)", p.chi(), p.Nome, strings.Join(versioni, ", "))
 	}
 	for _, d := range p.Dischi {
 		if d.Male {
@@ -638,6 +642,10 @@ func (p *proxmoxLetto) trovaProblemi() {
 			dice(a.Usato/a.Totale >= .95, 0, "Storage %s is %.0f%% full", dove, a.Usato/a.Totale*100)
 		}
 	}
+	giorni := time.Duration(30)
+	if vmware {
+		giorni = 7 // su VMware rallentano la macchina e crescono in fretta
+	}
 	var mai, vecchie, foto []string
 	for _, v := range p.Macchine {
 		if v.Modello {
@@ -655,7 +663,7 @@ func (p *proxmoxLetto) trovaProblemi() {
 		case p.Backup && v.Accesa && adesso.Sub(time.Unix(int64(v.Backup), 0)) > 8*24*time.Hour:
 			vecchie = append(vecchie, v.Nome)
 		}
-		if v.FotoVecchia > 0 && adesso.Sub(time.Unix(int64(v.FotoVecchia), 0)) > 30*24*time.Hour {
+		if v.FotoVecchia > 0 && adesso.Sub(time.Unix(int64(v.FotoVecchia), 0)) > giorni*24*time.Hour {
 			foto = append(foto, v.Nome)
 		}
 	}
@@ -666,7 +674,7 @@ func (p *proxmoxLetto) trovaProblemi() {
 		dice(false, 0, "Last backup older than 8 days for %s: %s", plurale(len(vecchie), "machine"), elencoCorto(vecchie))
 	}
 	if len(foto) > 0 {
-		dice(false, 0, "Snapshots older than 30 days on %s: %s", plurale(len(foto), "machine"), elencoCorto(foto))
+		dice(false, 0, "Snapshots older than %d days on %s: %s", giorni, plurale(len(foto), "machine"), elencoCorto(foto))
 	}
 	slices.SortStableFunc(p.Problemi, func(a, b problemaPx) int {
 		if a.Grave == b.Grave {
@@ -686,7 +694,7 @@ type domandaPx struct {
 }
 
 func (s *sessione) leggiProxmox(q domandaPx) error {
-	h, p, err := indirizzoPx(q.Indirizzo)
+	h, p, err := indirizzoPx(q.Indirizzo, "8006")
 	if err != nil {
 		return err
 	}
@@ -702,14 +710,8 @@ func (s *sessione) leggiProxmox(q domandaPx) error {
 	}
 	s.Lock()
 	defer s.Unlock()
-	if err := s.stessoPosto(""); err != nil {
+	if err := s.prontoPerPx(); err != nil {
 		return err
-	}
-	s.stato.Lock()
-	vuoto := s.stato.S.Mac.n() == 0
-	s.stato.Unlock()
-	if vuoto {
-		return errors.New("run Find devices or listen first: Proxmox is read on top of that map")
 	}
 	s.comincia(controllo{Cosa: "Read Proxmox", Dove: h, Con: "its API and ssh", Quanti: 1}, func(ctx context.Context, a *attivita, st *stato) error {
 		c := nuovoClientePx(h, p, q.Tls)
@@ -758,27 +760,77 @@ func (s *sessione) leggiProxmox(q domandaPx) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		out.trovaProblemi()
-		st.Lock()
-		st.segna(out.Ora)
-		st.S.Proxmox.metti(out.Nodi[0].Nome+"|"+out.Nome, out)
-		st.Unlock()
-		s.Lock()
-		a.Trovati = len(out.Macchine)
-		a.nota = strings.Join(out.Note, "; ")
-		s.Unlock()
+		s.tieniPx(a, st, out.Nodi[0].Nome+"|"+out.Nome, out)
 		return nil
 	})
 	return nil
+}
+
+func (s *sessione) prontoPerPx() error {
+	if err := s.stessoPosto(""); err != nil {
+		return err
+	}
+	s.stato.Lock()
+	vuoto := s.stato.S.Mac.n() == 0
+	s.stato.Unlock()
+	if vuoto {
+		return errors.New("run Find devices or listen first: the hypervisor is read on top of that map")
+	}
+	return nil
+}
+
+func (s *sessione) tieniPx(a *attivita, st *stato, chiave string, out *proxmoxLetto) {
+	out.trovaProblemi()
+	st.Lock()
+	st.segna(out.Ora)
+	st.S.Proxmox.metti(chiave, out)
+	st.Unlock()
+	s.Lock()
+	a.Trovati = len(out.Macchine)
+	a.nota = strings.Join(out.Note, "; ")
+	s.Unlock()
 }
 
 // ---- sulla mappa ----
 
 // postoPx dice che cos'è un apparato dentro un Proxmox letto: una macchina o un nodo.
 type postoPx struct {
-	Px   int    `json:"px"`
-	Vm   int    `json:"vm,omitempty"`
-	Nodo string `json:"nodo,omitempty"`
+	Px      int    `json:"px"`
+	Vm      int    `json:"vm,omitempty"`
+	Nodo    string `json:"nodo,omitempty"`
+	Gestore bool   `json:"gestore,omitempty"` // un vCenter: non è né un nodo né una macchina di quelle lette
+	Sistema string `json:"sistema,omitempty"`
+}
+
+// indirizziPx dà un indirizzo agli apparati di cui si conosce solo la scheda di rete, se l'hypervisor lo sa. Vale per il disegno: non si salva.
+func (a *analisi) indirizziPx() {
+	per := map[string][]string{}
+	for _, k := range a.S.Proxmox.chiavi {
+		if p := a.S.Proxmox.m[k]; p != nil {
+			for _, v := range p.Macchine {
+				if v == nil {
+					continue
+				}
+				for _, s := range v.Schede {
+					if s.Mac != "" && len(s.IP) > 0 {
+						per[s.Mac] = s.IP
+					}
+				}
+			}
+		}
+	}
+	for _, k := range a.mm.chiavi {
+		r := a.mm.m[k]
+		_, m := divisa(k)
+		if l := per[strings.ToLower(m)]; r.IP.n() == 0 && len(l) > 0 {
+			c := *r
+			c.IP = nuova[*vistoIP]()
+			for _, ip := range l[:min(len(l), 8)] {
+				c.IP.metti(ip, &vistoIP{Primo: r.Primo, Ultimo: r.Ultimo, Via: "hypervisor"})
+			}
+			a.mm.m[k] = &c
+		}
+	}
 }
 
 func (a *analisi) cambiaTipo(d *dispositivo, t, da string) {
@@ -859,6 +911,14 @@ func (a *analisi) proxmox() []*proxmoxLetto {
 			continue
 		}
 		d.Px = &postoPx{Px: x.i}
+		if x.v != nil {
+			d.Px.Sistema = x.v.Sistema
+		} else {
+			d.Px.Sistema = strings.TrimSpace(map[bool]string{true: "VMware ESXi", false: "Proxmox VE"}[l[x.i].Prodotto == prodVMware] + " " + x.n.Versione)
+			if x.n.Modello != "" && len(d.Info.di("modello")) == 0 {
+				d.Info.metti("modello", []string{x.n.Modello})
+			}
+		}
 		nome, tipo, dove := "", "", &d.Px.Nodo
 		if x.v != nil {
 			d.Px.Vm, nome, tipo, dove = x.v.ID, x.v.Nome, "Virtual machines", &x.v.Apparato
@@ -872,11 +932,36 @@ func (a *analisi) proxmox() []*proxmoxLetto {
 			d.Nome = nome
 		}
 		if d.TipoDa != correttoDaT && slices.Contains([]string{tipoIgnoto, "Virtual machines", "Physical servers", "Server", "PCs and laptops"}, d.Tipo) {
-			a.cambiaTipo(d, tipo, "certain, from Proxmox")
+			a.cambiaTipo(d, tipo, "certain, from "+l[x.i].chi())
+		}
+	}
+	// l'indirizzo da cui si è letto è di certo l'hypervisor, anche se le sue schede non combaciano
+	for i, p := range l {
+		for _, d := range a.disp {
+			if d.Px != nil || !slices.Contains(d.IP, p.Indirizzo) || slices.Contains(d.Ruoli, "router") {
+				continue
+			}
+			d.Px = &postoPx{Px: i}
+			tipo := "Physical servers"
+			if len(p.Nodi) == 1 {
+				n := p.Nodi[0]
+				d.Px.Nodo, n.Apparato = n.Nome, cmp.Or(n.Apparato, d.ID)
+				d.Nome = cmp.Or(d.Nome, n.Nome)
+			} else {
+				d.Px.Gestore, tipo = true, "Server"
+				d.Px.Sistema = p.Versione
+				d.Nome = cmp.Or(d.Nome, map[bool]string{true: "vCenter"}[p.Prodotto == prodVMware])
+			}
+			if d.TipoDa != correttoDaT && d.Tipo != "Switches and routers" {
+				a.cambiaTipo(d, tipo, "certain, from "+p.chi())
+			}
+			break
 		}
 	}
 	return l
 }
+
+func (p *proxmoxLetto) chi() string { return cmp.Or(p.Prodotto, "Proxmox") }
 
 func (a *analisi) avvisiProxmox(l []*proxmoxLetto) (out []avviso) {
 	for _, p := range l {
@@ -944,11 +1029,11 @@ func (v *macchinaPx) esitoBackup(letti bool) string {
 
 func tabellePx(v *vistaRete) []tabellaPx {
 	t := []tabellaPx{
-		{"nodes", "proxmox-nodes.csv", []string{"Cluster", "Node", "Addresses", "Model", "Serial", "BIOS", "CPU", "Cores", "Memory", "Modules", "Proxmox", "Kernel", "Subscription", "Updates waiting"}, nil},
-		{"virtual machines and containers", "proxmox-machines.csv", []string{"Cluster", "ID", "Name", "Kind", "State", "Node", "System", "CPU", "Memory", "Disks", "Networks", "IP", "Starts by itself", "Snapshots", "Oldest snapshot", "Last backup"}, nil},
-		{"storage", "proxmox-storage.csv", []string{"Cluster", "Name", "Type", "Node", "Total", "Used", "State"}, nil},
-		{"physical disks", "proxmox-disks.csv", []string{"Cluster", "Node", "Disk", "Model", "Serial", "Type", "Size", "Wear %", "Temperature", "Hours on", "Health"}, nil},
-		{"backup jobs", "proxmox-backup-jobs.csv", []string{"Cluster", "When", "What", "Except", "Where", "Keeps", "On"}, nil},
+		{"nodes", "hypervisor-nodes.csv", []string{"Cluster", "Node", "Product", "Addresses", "Model", "Serial", "BIOS", "CPU", "Cores", "Memory", "Modules", "Version", "Kernel", "Subscription", "Updates waiting"}, nil},
+		{"virtual machines and containers", "hypervisor-machines.csv", []string{"Cluster", "ID", "Name", "Kind", "State", "Node", "System", "CPU", "Memory", "Disks", "Networks", "IP", "Starts by itself", "Snapshots", "Oldest snapshot", "Last backup", "VMware Tools", "Virtual hardware", "Firmware", "Disks seen from inside"}, nil},
+		{"storage", "hypervisor-storage.csv", []string{"Cluster", "Name", "Type", "Node", "Total", "Used", "State"}, nil},
+		{"physical disks", "hypervisor-disks.csv", []string{"Cluster", "Node", "Disk", "Model", "Serial", "Type", "Size", "Wear %", "Temperature", "Hours on", "Health"}, nil},
+		{"backup jobs", "hypervisor-backup-jobs.csv", []string{"Cluster", "When", "What", "Except", "Where", "Keeps", "On"}, nil},
 	}
 	num := func(n int) string {
 		if n <= 0 {
@@ -963,10 +1048,13 @@ func tabellePx(v *vistaRete) []tabellaPx {
 			if n.Letto && n.Aggiornamenti >= 0 {
 				ag = strconv.Itoa(n.Aggiornamenti)
 			}
-			riga(0, n.Nome, strings.Join(n.IP, ", "), n.Modello, n.Seriale, n.Bios, n.Cpu, num(n.Core), misuraPx(n.Ram), n.Memoria, n.Versione, n.Kernel, n.Abbonamento, ag)
+			riga(0, n.Nome, p.chi(), strings.Join(n.IP, ", "), n.Modello, n.Seriale, n.Bios, n.Cpu, num(n.Core), misuraPx(n.Ram), n.Memoria, n.Versione, n.Kernel, cmp.Or(n.Abbonamento, strings.Join(p.Licenze, ", ")), ag)
 		}
 		for _, m := range p.Macchine {
-			tipo, stato := "virtual machine", "off"
+			tipo, stato, avvio := "virtual machine", "off", se(m.Avvio)
+			if p.Prodotto == prodVMware {
+				avvio = "not known"
+			}
 			if m.Contenitore {
 				tipo = "container"
 			}
@@ -976,7 +1064,10 @@ func tabellePx(v *vistaRete) []tabellaPx {
 			if m.Accesa {
 				stato = "on"
 			}
-			var d, r []string
+			var d, r, den []string
+			for _, x := range m.Volumi {
+				den = append(den, fmt.Sprintf("%s %.0f%% of %s", x.Nome, 100*(1-x.Libero/x.Totale), misuraPx(x.Totale)))
+			}
 			for _, x := range m.Dischi {
 				d = append(d, strings.TrimSpace(x.Nome+" "+misuraPx(x.Byte))+" on "+x.Dove)
 			}
@@ -988,7 +1079,7 @@ func tabellePx(v *vistaRete) []tabellaPx {
 				r = append(r, k+" "+x.Mac)
 			}
 			riga(1, strconv.Itoa(m.ID), m.Nome, tipo, stato, m.Nodo, m.Sistema, num(m.Cpu), misuraPx(m.Ram), strings.Join(d, "; "), strings.Join(r, "; "), strings.Join(m.ip(), ", "),
-				se(m.Avvio), num(m.Foto), giornoPx(m.FotoVecchia), m.esitoBackup(p.Backup))
+				avvio, num(m.Foto), giornoPx(m.FotoVecchia), m.esitoBackup(p.Backup), m.Strumenti, m.Hardware, m.Firmware, strings.Join(den, "; "))
 		}
 		for _, a := range p.Archivi {
 			s := "reachable"
@@ -1015,5 +1106,15 @@ func tabellePx(v *vistaRete) []tabellaPx {
 			riga(4, l.Quando, l.Cosa, l.Esclusioni, l.Dove, l.Conserva, se(l.Acceso))
 		}
 	}
+	if len(v.Proxmox) == 0 {
+		return nil
+	}
 	return slices.DeleteFunc(t, func(x tabellaPx) bool { return len(x.righe) == 0 })
+}
+
+func (d *dispositivo) sistemaPx() string {
+	if d.Px == nil {
+		return ""
+	}
+	return d.Px.Sistema
 }

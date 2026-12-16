@@ -78,7 +78,7 @@ func csvInventario(v *vistaRete) []byte {
 		const f = "02/01/2006 15:04:05"
 		out = append(out, []string{elencoVlan([]int{d.Vlan}), strings.Join(d.IP, " "), d.Mac, d.Nome, d.Tipo, d.TipoDa, d.Prod, strings.Join(d.Ruoli, ", "),
 			strings.Join(off, ", "), strings.Join(det, " | "), strings.Join(d.Proto, ", "), quando(d.Primo, f), quando(d.Ultimo, f), d.comeTrovato(), d.elencoPorte(), d.dove(0), d.dove(1), strings.Join(d.Info.di("modello"), ", "),
-			d.datoAFondo("Operating system"), d.datoAFondo("Domain"), d.AFondo.elencoProblemi()})
+			cmp.Or(d.datoAFondo("Operating system"), d.sistemaPx()), d.datoAFondo("Domain"), d.AFondo.elencoProblemi()})
 	}
 	return tabellaCSV(out)
 }
@@ -360,7 +360,7 @@ func report(v *vistaRete, svg string, pagine []string) string {
 	}
 	if len(v.Proxmox) > 0 {
 		for _, t := range tabellePx(v) {
-			p("<h2>Proxmox: %s</h2>", e(t.nome))
+			p("<h2>Hypervisors: %s</h2>", e(t.nome))
 			tab(t.titoli, t.righe)
 		}
 	}

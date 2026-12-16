@@ -31,6 +31,10 @@ import (
 )
 
 type proxmoxLetto struct {
+	Prodotto  string        `json:"prodotto,omitempty"` // vuoto: Proxmox
+	Versione  string        `json:"versione,omitempty"`
+	Gruppi    []gruppoPx    `json:"gruppi,omitempty"`  // i cluster di un vCenter
+	Licenze   []string      `json:"licenze,omitempty"` // solo i nomi
 	Ora       float64       `json:"ora"`
 	Indirizzo string        `json:"indirizzo"`
 	Nome      string        `json:"nome"`
@@ -46,6 +50,14 @@ type proxmoxLetto struct {
 	Problemi  []problemaPx  `json:"problemi"`
 	Note      []string      `json:"note"`
 	Backup    bool          `json:"backup"` // l'elenco dei backup si è letto: solo allora «nessuno» è vero
+	allarmi   []problemaPx
+}
+
+type gruppoPx struct {
+	Nome string `json:"nome"`
+	Nodi int    `json:"nodi"`
+	Ha   bool   `json:"ha"`
+	Drs  bool   `json:"drs"`
 }
 
 type nodoPx struct {
@@ -77,6 +89,10 @@ type nodoPx struct {
 	ipCluster     string
 	schede        map[string][3]string
 	smart         map[string]smartPx
+	Gruppo        string `json:"gruppo,omitempty"`
+	Manutenzione  bool   `json:"manutenzione,omitempty"`
+	sensori       []problemaPx
+	stradeMorte   int
 	kernelMale    []string
 	ecc           [2]int
 	md            []poolPx
@@ -108,7 +124,19 @@ type macchinaPx struct {
 	BackupDove  string            `json:"backup_dove,omitempty"`
 	BackupKo    float64           `json:"backup_fallito,omitempty"`
 	BackupErr   string            `json:"backup_errore,omitempty"`
+	Strumenti   string            `json:"strumenti,omitempty"` // VMware Tools
+	Hardware    string            `json:"hardware,omitempty"`
+	Firmware    string            `json:"firmware,omitempty"`
+	Grezzi      bool              `json:"grezzi,omitempty"` // dischi RDM
+	Volumi      []volumePx        `json:"volumi,omitempty"` // dischi visti da dentro
+	Guasto      string            `json:"guasto,omitempty"`
 	Apparato    string            `json:"apparato,omitempty"`
+}
+
+type volumePx struct {
+	Nome   string  `json:"nome"`
+	Totale float64 `json:"totale"`
+	Libero float64 `json:"libero"`
 }
 
 type discoMacchinaPx struct {
@@ -197,9 +225,9 @@ type impronte struct {
 	Ssh string `json:"ssh"`
 }
 
-func indirizzoPx(x string) (host, porta string, err error) {
+func indirizzoPx(x, solita string) (host, porta string, err error) {
 	x = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(x), "https://"), "/"))
-	host, porta = x, "8006"
+	host, porta = x, solita
 	if h, p, e := net.SplitHostPort(x); e == nil {
 		n, e := strconv.Atoi(p)
 		if e != nil || n < 1 || n > 65535 {
@@ -223,7 +251,7 @@ func improntaDi(c *x509.Certificate) string {
 	return strings.Join(l, ":")
 }
 
-func improntaPx(ctx context.Context, host, porta string) (impronte, error) {
+func improntaPx(ctx context.Context, host, porta string, ssh bool) (impronte, error) {
 	var i impronte
 	c, err := allaccia(ctx, "tcp4", net.JoinHostPort(host, porta), 5*time.Second)
 	if err != nil {
@@ -233,10 +261,12 @@ func improntaPx(ctx context.Context, host, porta string) (impronte, error) {
 	c.SetDeadline(time.Now().Add(8 * time.Second))
 	t := tls.Client(c, &tls.Config{InsecureSkipVerify: true})
 	if err := t.HandshakeContext(ctx); err != nil {
-		return i, fmt.Errorf("%s does not speak like a Proxmox on port %s", host, porta)
+		return i, fmt.Errorf("%s does not offer a secure connection on port %s", host, porta)
 	}
 	i.Tls = improntaDi(t.ConnectionState().PeerCertificates[0])
-	_, i.Ssh = chiaviSSH(ctx, host)
+	if ssh {
+		_, i.Ssh = chiaviSSH(ctx, host)
+	}
 	return i, nil
 }
 
@@ -273,14 +303,18 @@ func ricordaImpronta(dove string, i impronte) {
 }
 
 // presentaPx dice chi risponde a quell'indirizzo, prima che qualcuno scriva la password.
-func presentaPx(x string) (map[string]any, error) {
-	h, p, err := indirizzoPx(x)
+func presentaPx(x string, vmware bool) (map[string]any, error) {
+	solita := "8006"
+	if vmware {
+		solita = "443"
+	}
+	h, p, err := indirizzoPx(x, solita)
 	if err != nil {
 		return nil, err
 	}
 	ctx, basta := context.WithTimeout(context.Background(), 25*time.Second)
 	defer basta()
-	i, err := improntaPx(ctx, h, p)
+	i, err := improntaPx(ctx, h, p, !vmware)
 	if err != nil {
 		return nil, err
 	}
@@ -299,7 +333,12 @@ type clientePx struct {
 }
 
 func nuovoClientePx(host, porta, impronta string) *clientePx {
-	return &clientePx{base: "https://" + net.JoinHostPort(host, porta) + "/api2/json", h: &http.Client{
+	return &clientePx{base: "https://" + net.JoinHostPort(host, porta) + "/api2/json", h: clienteFidato(impronta)}
+}
+
+// clienteFidato parla solo col server di cui si è vista l'impronta, dalla scheda giusta e senza proxy.
+func clienteFidato(impronta string) *http.Client {
+	return &http.Client{
 		Timeout:       60 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
@@ -315,7 +354,7 @@ func nuovoClientePx(host, porta, impronta string) *clientePx {
 				}
 				return nil
 			}},
-		}}}
+		}}
 }
 
 func (c *clientePx) entra(ctx context.Context, utente, parola string) error {

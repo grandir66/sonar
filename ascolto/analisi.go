@@ -465,6 +465,7 @@ func maschera(m string) (int, bool) {
 }
 
 func (a *analisi) indirizzi() {
+	a.indirizziPx()
 	for _, k := range a.mm.chiavi {
 		r := a.mm.m[k]
 		// Nel traffico diretto un MAC con un solo IP locale è quell'apparato; con tanti è un router.

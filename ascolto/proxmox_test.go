@@ -174,6 +174,13 @@ func TestProxmoxLettura(t *testing.T) {
 	if q := w.Dispositivi[0]; q.Px == nil || q.Px.Vm != 103 || q.Nome != "ERP-01" || q.Tipo != "Virtual machines" || w.Proxmox[0].Macchine[0].Apparato != q.ID {
 		t.Errorf("mappa: %+v", q)
 	}
+	// senza indirizzi sentiti in rete, l'indirizzo lo dà l'hypervisor
+	for _, k := range d.Mac.chiavi {
+		d.Mac.m[k].IP = nuova[*vistoIP]()
+	}
+	if q := vista(d).Dispositivi[0]; len(v.Schede[0].IP) == 0 || !slices.Equal(q.IP, v.Schede[0].IP) {
+		t.Errorf("indirizzo dall'hypervisor: %v, atteso %v", q.IP, v.Schede[0].IP)
+	}
 	if v.Apparato != "" {
 		t.Error("il disegno non deve cambiare ciò che si salva")
 	}
