@@ -24,6 +24,7 @@ type portaSwitch struct {
 	Descr  string `json:"descr,omitempty"`
 	Note   string `json:"note,omitempty"` // la scritta messa da chi gestisce lo switch
 	Mac    string `json:"mac,omitempty"`
+	Tipo   int    `json:"tipo,omitempty"` // ifType: presa, VLAN, ponte… Negli ascolti fino alla 0.12.0 manca
 	Accesa bool   `json:"accesa"`
 	Mbit   int    `json:"mbit,omitempty"`
 	Vlan   int    `json:"vlan,omitempty"`
@@ -110,7 +111,7 @@ func leggiSwitch(ctx context.Context, indirizzo, com string) (*switchLetto, erro
 	if v, e := s.uno(ctx, oPon+"1.1.0"); e == nil {
 		x.Mac = v.mac()
 	}
-	descr, fis, oper, errIn, errOut := per(oIF+"2"), per(oIF+"6"), per(oIF+"8"), per(oIF+"14"), per(oIF+"20")
+	descr, tipo, fis, oper, errIn, errOut := per(oIF+"2"), per(oIF+"3"), per(oIF+"6"), per(oIF+"8"), per(oIF+"14"), per(oIF+"20")
 	nome, pacch, veloce, note := per(oIFX+"1"), per(oIFX+"7"), per(oIFX+"15"), per(oIFX+"18")
 	fascio := per("1.2.840.10006.300.43.1.2.1.1.13")
 	ponte, pvid := per(oPon+"1.4.1.2"), per(oPon+"7.1.4.5.1.1")
@@ -119,7 +120,7 @@ func leggiSwitch(ctx context.Context, indirizzo, com string) (*switchLetto, erro
 	}
 	for k, d := range descr {
 		i, _ := strconv.Atoi(k)
-		p := portaSwitch{I: i, Nome: cmp.Or(nome[k].testo(), d.testo(), "port "+k), Descr: d.testo(), Note: note[k].testo(), Mac: fis[k].mac(),
+		p := portaSwitch{I: i, Nome: cmp.Or(nome[k].testo(), d.testo(), "port "+k), Descr: d.testo(), Note: note[k].testo(), Mac: fis[k].mac(), Tipo: int(tipo[k].numero()),
 			Accesa: oper[k].numero() == 1, Mbit: int(min(veloce[k].numero(), 1e7)), Errori: errIn[k].numero() + errOut[k].numero(), Pacch: pacch[k].numero()}
 		if f := int(fascio[k].numero()); f != i {
 			p.Fascio = f
@@ -544,6 +545,7 @@ type portaVista struct {
 	Apparati []string `json:"apparati"`
 	Quanti   int      `json:"quanti"`
 	Male     bool     `json:"male"`
+	Posto    *posto   `json:"posto,omitempty"` // dove sta sul frontale, se è una presa vera
 }
 
 type switchVisto struct {
@@ -892,6 +894,7 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 		if d := a.perIP["|"+x.IP]; d != nil {
 			w.ID = d.ID
 		}
+		prese := x.prese()
 		for _, p := range x.Porte {
 			q := portaVista{portaSwitch: p, Verso: -1, Apparati: append([]string{}, sopra[[2]int{i, p.I}]...), Quanti: len(macPorta[i][p.I])}
 			if v := vicinoDi(i, p.I); v != nil {
@@ -905,6 +908,9 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 				}
 			}
 			q.Male = p.Errori >= 100 && float64(p.Errori) > float64(p.Pacch)*0.001
+			if o, ok := prese[p.I]; ok {
+				q.Posto = &o
+			}
 			w.Porte = append(w.Porte, q)
 		}
 		out = append(out, w)

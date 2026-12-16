@@ -231,6 +231,8 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 			return nil, err
 		}
 		return nil, s.controllaErrori(x.Porta, x.Indirizzo, x.Comunita, x.Secondi)
+	case "/api/cablaggio":
+		return s.cablaggio()
 	case "/api/confronta":
 		var x struct{ Con string }
 		if err := leggi(&x); err != nil {

@@ -384,8 +384,7 @@ func misuraErrori(ctx context.Context, s *snmp, x *switchLetto, attesa time.Dura
 	}
 	virtuali := map[int]bool{}
 	for k, v := range tipi {
-		// 24 interna, 53 virtuale, 131 tunnel, 135 e 136 VLAN, 161 gruppo di porte, 209 ponte, 1 altro
-		virtuali[numPorta(k)] = slices.Contains([]uint64{1, 24, 53, 131, 135, 136, 161, 209}, v.numero())
+		virtuali[numPorta(k)] = slices.Contains(tipiVirtuali, v.numero())
 	}
 	if err := l.prepara(ctx); err != nil {
 		return nil, err
