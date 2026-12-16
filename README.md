@@ -1,24 +1,14 @@
 # Sonar
 
-Passive network listening with a live map, for Mac, Linux and Windows. Sonar listens to the announcements every device makes and draws networks, VLANs, routers and devices as it finds them. It also runs a few active scans, only when you ask.
+Passive network listening with a live map, for Mac, Linux and Windows. Sonar listens to the announcements every device makes and draws networks, VLANs, routers and devices as it finds them. When you ask, and only then, it also scans: silent devices, names and models, switches, port errors, open ports.
+
+One file, nothing to configure, no account, no cloud: everything stays on your computer.
 
 ![Map of the networks, with their gateways and device types](docs/networks.png)
 
-## Screenshots
+**Contents**: [Download](#download) · [Quick start](#quick-start) · [Features](#features) · [Limits](#limits) · [Use it responsibly](#use-it-responsibly) · [License](#license) · [Build](#build)
 
 The network in these pictures is invented: names, addresses and devices are not real.
-
-**Devices**: every device with its protocols. Select one to see who it talks to, its open ports and the switch port it is plugged into.
-
-![Devices view with a NAS selected and its links to the cameras](docs/devices.png)
-
-**Switches and links**: how switches are connected and what is plugged into each port.
-
-![Switches view with the port table of one switch](docs/switches.png)
-
-**Protocols**: what is spoken on the network, what it is for and which services are unencrypted.
-
-![Protocols view](docs/protocols.png)
 
 ## Download
 
@@ -45,22 +35,98 @@ Sonar prints a local address to open in the browser. The page is only reachable 
 
 Optional: `nmap` for service versions in port scans, Chrome, Edge or Chromium for the PDF report.
 
-## What it does
+## Quick start
 
-- **Listen**: passive, never transmits. On a normal port it hears announcements only; on a mirror port it also shows who talks to whom.
-- **Find devices**: ARP search on the network this computer is connected to and, with the 802.1Q tag added to its packets, on the VLANs the switch port carries. On Linux tagged VLANs need `sudo setcap cap_net_raw+ep` on the program; on Mac, access to the capture devices (ChmodBPF, from Wireshark).
-- **Identify devices**: asks for name, model and services (mDNS, SSDP, NetBIOS, DNS, web page title). Never tries passwords. Like port scans, it can work inside tagged VLANs, with an address from DHCP or one you type.
-- **Read switches**: links between switches, ports, errors and which port each device is plugged into. From one switch it continues to the neighbours it announces, and adds the networks behind the routers. Needs read-only SNMP v2c. The community is never saved.
-- **Check port errors**: reads the error counters of a switch twice and splits them by type (CRC, collisions, discards…): which ones are growing now, and the likely cause. Needs read-only SNMP v2c.
-- **Address grid**: click a network to see every address as a cell: seen, gateway, asked for but never heard, used by several devices, not seen.
-- **Switch ports**: a drawing of the ports with what is plugged in, and a cabling table for Excel to complete with patch panel, outlet and room.
-- **Customer and site** on every session, and a search across saved sessions by device name, IP or MAC too.
-- **Scan ports**: open ports, with versions if `nmap` is installed.
-- **Sessions**: every session is saved. Reopen it later, continue its scans or pass its `session.json` to a colleague.
-- **Compare**: what is new, missing or changed since an earlier session.
-- **Export**: PDF, PNG, HTML, CSV and an editable draw.io file.
+1. Choose the network interface and press **Start**. The map fills in while Sonar listens.
+2. Press **Scan the network…** to find silent devices, read the switches and more. Each scan says what it sends and waits for your confirmation.
+3. Press **Export…** for the report, the drawings and the tables.
 
-Device types are likely guesses, based on announcements and network card vendors.
+## Features
+
+### Listening
+
+- **Passive**: listening never transmits.
+- **Two modes**: *Announcements*, on any normal port, and *Everything*, on a mirror (SPAN) port, which also shows who talks to whom and with which service. The content of the traffic is never saved.
+- **Networks and VLANs**: tagged and untagged networks, their gateways, and which router serves each one.
+- **Devices**: name, addresses, MAC, vendor, protocols and likely type: PCs, servers, switches, access points, printers, cameras, phones, NAS, industrial devices. You can correct the name and the type by hand.
+- **Protocols**: ARP, DHCP, mDNS, SSDP, LLMNR, NetBIOS, LLDP, CDP, MNDP, STP, VRRP, HSRP, OSPF, EIGRP and others, with industrial ones such as PROFINET, EtherCAT, EtherNet/IP, Modbus, BACnet, KNX and OPC UA.
+- **Captures from elsewhere**: opens `.pcap` and `.pcapng` files.
+
+### Views
+
+**Networks**: every network with its devices as symbols, and the routers that join them (picture above).
+
+**Devices**: select one to see who it talks to, its open ports and the switch port it is plugged into.
+
+![Devices view with a NAS selected and its links to the cameras](docs/devices.png)
+
+**Switches and links**: how switches are connected, with ports and speeds.
+
+![Switches view with the port table of one switch](docs/switches.png)
+
+**Protocols**: what is spoken on the network, what it is for and which services are unencrypted.
+
+![Protocols view](docs/protocols.png)
+
+**List**: all devices in a table. Filters by VLAN, type and protocol, and a search by IP, name, MAC or vendor.
+
+### Address grid
+
+Click a network to see every address as a cell: seen, gateway, asked for but never heard, used by several devices, not seen.
+
+![Address grid of a network](docs/addresses.png)
+
+### Switch ports and cabling
+
+A drawing of the ports: in use, slow, with errors, going to another switch. Click a port to see what is plugged in. **Cabling table for Excel** creates a table to complete with patch panel, outlet and room.
+
+![Drawing of the ports of a switch, one of them with errors](docs/ports.png)
+
+### Scans, only when you ask
+
+| Scan | What it does |
+| --- | --- |
+| **Find devices** | ARP search on the network of this computer and on the tagged VLANs the switch port carries. |
+| **Identify devices** | Asks for name, model and services (mDNS, SSDP, NetBIOS, DNS, web page title). Never tries passwords. |
+| **Read switches** | Links, ports, errors, VLANs and which port each device is plugged into. From one switch it continues to the neighbours it announces, and adds the networks behind the routers. |
+| **Check port errors** | Reads the error counters of a switch twice and splits them by type (CRC, collisions, discards…): which are growing now, and the likely cause. |
+| **Scan ports** | Open ports, with service versions if `nmap` is installed. |
+| **Find the Internet path** | The routers on the way to the Internet. |
+
+- *Read switches* and *Check port errors* need read-only SNMP v2c. The community is never saved.
+- *Find*, *Identify* and *Scan ports* also work inside tagged VLANs. The last two use an address from DHCP or one you type.
+- Right-click a switch to continue the scan from there, with another community if needed.
+- Tagged VLANs need `sudo setcap cap_net_raw+ep` on the program on Linux, and access to the capture devices on Mac (ChmodBPF, from Wireshark).
+
+### Things to check
+
+Sonar points out what deserves a look: an address used by several devices, an address many devices ask for and nobody answers, Telnet and other unencrypted services, switch ports with errors.
+
+### Sessions
+
+- Every session is saved by itself. Reopen it, continue its scans, or pass its `session.json` to someone else.
+- Give each session a **customer** and a **site**, and search the saved ones by customer, site, device name, IP or MAC.
+- **Compare** two sessions: devices that are new, missing or changed, with their addresses, switch ports and open ports.
+
+### Export
+
+| File | Content |
+| --- | --- |
+| `report.pdf`, `report.html` | The full report, with the drawings |
+| `map`, `device-map` (PNG and SVG) | The drawings |
+| `network ….drawio` | An editable [draw.io](https://www.drawio.com) file with three pages: switches and links, networks, devices. A new file every time, so your changes are not lost |
+| `inventory.csv`, `connections.csv` | Devices, and who talks to whom |
+| `switch-ports.csv`, `port-errors.csv` | If the switches were read |
+| `comparison.csv` | If two sessions were compared |
+| `cabling ….xlsx` | From the cabling button, in the Switches view |
+
+## Limits
+
+- Device types and the use of each network are likely guesses, based on announcements and network card vendors. Sonar says how it got there.
+- "Not seen" does not mean free: an address or a port can belong to something that is switched off.
+- On a Wi-Fi connection you usually see one network only. Tagged VLANs need a switch port that carries them.
+- Links between switches need SNMP: without it, only the switch you are plugged into is known.
+- Port errors, stacked switches and some vendors still have little testing on real equipment. Windows is new and little tested too.
 
 ## Use it responsibly
 
