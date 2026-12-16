@@ -108,6 +108,14 @@ Sonar points out what deserves a look: an address used by several devices, an ad
 - Give each session a **customer** and a **site**, and search the saved ones by customer, site, device name, IP or MAC.
 - **Compare** two sessions: devices that are new, missing or changed, with their addresses, switch ports and open ports.
 
+### Upload, only on authorised computers
+
+If your organisation runs its own archive, it can give you an authorisation code. Enter it from **Sessions… → Upload code…** (on the Mac also from the Sonar menu) and an **Upload…** button appears.
+
+- Without a code there is no button and nothing can be sent.
+- You choose the customer, see what is sent and where, then confirm. Nothing is uploaded on its own.
+- The code is checked with the archive, then saved only on that computer, never in sessions or exports.
+
 ### Export
 
 | File | Content |
@@ -132,7 +140,7 @@ Sonar points out what deserves a look: an address used by several devices, an ad
 
 The active scans transmit and ask for confirmation first. Run them only on networks you own or are authorised to test: security systems may report them as an attack. Industrial devices that Sonar recognises are only scanned one at a time, because some PLCs freeze when queried.
 
-Sessions stay on your computer and contain details of the network: treat them as confidential.
+Sessions stay on your computer, unless you upload one yourself, and contain details of the network: treat them as confidential.
 
 ## License
 
