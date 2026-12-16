@@ -182,11 +182,12 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 		var x struct {
 			Indirizzi []string
 			Comunita  string
+			Vicini    bool
 		}
 		if err := leggi(&x); err != nil {
 			return nil, err
 		}
-		return nil, s.leggiGliSwitch(x.Indirizzi, x.Comunita)
+		return nil, s.leggiGliSwitch(x.Indirizzi, x.Comunita, x.Vicini)
 	case "/api/confronta":
 		var x struct{ Con string }
 		if err := leggi(&x); err != nil {

@@ -212,10 +212,10 @@ func TestComunitaSbagliata(t *testing.T) {
 	s := nuovaSessione(t.TempDir())
 	s.porta = "x"
 	s.stato.pacchetto(arp(mP, "10.0.0.2", "10.0.0.1", 0), 1, 42)
-	if s.leggiGliSwitch([]string{"8.8.8.8"}, "x") == nil {
+	if s.leggiGliSwitch([]string{"8.8.8.8"}, "x", false) == nil {
 		t.Error("accettato un indirizzo di Internet")
 	}
-	if err := s.leggiGliSwitch([]string{dove}, "segretissima"); err != nil {
+	if err := s.leggiGliSwitch([]string{dove}, "segretissima", false); err != nil {
 		t.Fatal(err)
 	}
 	select {

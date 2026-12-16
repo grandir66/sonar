@@ -355,6 +355,7 @@ func vista(s *dati) *vistaRete {
 	a := &analisi{S: s, mm: s.Mac.copia(), gw: map[string]*ordinata[string]{}, chi: nuova[[]string](), molti: map[string]bool{},
 		tutti: map[string]*dispositivo{}, perIP: map[string]*dispositivo{}, reti: nuova[*rete](), legami: nuova[*legame]()}
 	a.indirizzi()
+	a.daiRouter()
 	a.trovaGateway()
 	rout := a.apparati()
 	a.collegamenti()
@@ -603,7 +604,7 @@ func (a *analisi) apparati() *ordinata[[]*dispositivo] {
 			if d.Rete == nil {
 				d.Rete = a.inRete(v, q, d.Tipo)
 			}
-			if a.gw[v].ha(q) && r.IP.m[q].Via == "arp" {
+			if a.gw[v].ha(q) && (r.IP.m[q].Via == "arp" || r.IP.m[q].Via == "suo") {
 				d.Ruoli = append(d.Ruoli, "gateway "+q)
 			}
 		}

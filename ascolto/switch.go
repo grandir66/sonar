@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -60,7 +59,10 @@ type switchLetto struct {
 	Visti   []vistoSwitch  `json:"visti"`
 	Vicini  []vicinoSwitch `json:"vicini"`
 	Altri   []string       `json:"altri,omitempty"` // altri indirizzi dello stesso apparato
-	arp     map[string]string
+	Reti    []reteSwitch   `json:"reti,omitempty"`
+	// chi dice di esserci nella stessa rete, senza sapere su quale porta
+	Annunciati []vicinoSwitch `json:"annunciati,omitempty"`
+	arp        []voceARP
 }
 
 const (
@@ -77,7 +79,7 @@ func leggiSwitch(ctx context.Context, indirizzo, com string) (*switchLetto, erro
 		return nil, err
 	}
 	defer s.c.Close()
-	x := &switchLetto{IP: strings.Split(indirizzo, ":")[0], arp: map[string]string{}, Porte: []portaSwitch{}, Visti: []vistoSwitch{}, Vicini: []vicinoSwitch{}}
+	x := &switchLetto{IP: strings.Split(indirizzo, ":")[0], Porte: []portaSwitch{}, Visti: []vistoSwitch{}, Vicini: []vicinoSwitch{}}
 	v, err := s.uno(ctx, "1.3.6.1.2.1.1.1.0")
 	if err != nil {
 		return nil, err
@@ -128,13 +130,7 @@ func leggiSwitch(ctx context.Context, indirizzo, com string) (*switchLetto, erro
 	if err = x.tabella(ctx, s, per, &err, ponte); err != nil {
 		return nil, err
 	}
-	for k, q := range per("1.3.6.1.2.1.4.22.1.2") {
-		if _, ip, ok := strings.Cut(k, "."); ok && q.mac() != "" {
-			if a, e := netip.ParseAddr(ip); e == nil && a.Is4() && interno(ip) {
-				x.arp[ip] = q.mac()
-			}
-		}
-	}
+	x.reti(per)
 	x.vicini(per, ponte)
 	return x, err
 }
@@ -309,7 +305,7 @@ func (x *switchLetto) portaDetta(t string) int {
 	return 0
 }
 
-func (s *sessione) leggiGliSwitch(indirizzi []string, com string) error {
+func (s *sessione) leggiGliSwitch(indirizzi []string, com string, prosegui bool) error {
 	var l []string
 	for _, x := range indirizzi {
 		x = strings.TrimSpace(x)
@@ -350,42 +346,26 @@ func (s *sessione) leggiGliSwitch(indirizzi []string, com string) error {
 		return errors.New("run Find devices or listen first: switches are read on top of that map")
 	}
 	s.comincia(controllo{Cosa: "Read switches", Dove: elencoCorto(l), Con: "SNMP", Quanti: len(l)}, func(ctx context.Context, a *attivita, st *stato) error {
-		var g sync.WaitGroup
-		var m sync.Mutex
-		var letti []*switchLetto
-		var muti, rifiuti []string
-		posti := make(chan struct{}, 6)
-		for _, x := range l {
-			g.Go(func() {
-				posti <- struct{}{}
-				defer func() { <-posti }()
-				if ctx.Err() != nil {
-					return
-				}
-				c, basta := context.WithTimeout(ctx, 4*time.Minute)
-				defer basta()
-				w, err := leggiSwitch(c, x, com)
-				m.Lock()
-				defer m.Unlock()
-				if errors.Is(err, errRifiuta) {
-					rifiuti = append(rifiuti, x)
-				} else if err != nil {
-					muti = append(muti, x)
-				} else {
-					letti = append(letti, w)
-				}
-				s.avanza(a, len(letti)+len(muti)+len(rifiuti), len(letti))
-			})
-		}
-		g.Wait()
-		letti = senzaDoppi(letti)
+		e := percorri(ctx, l, com, prosegui, leggiSwitch, func(quanti, fatti, letti int) {
+			s.Lock()
+			a.Quanti, a.Fatti, a.Trovati = quanti, fatti, letti
+			s.Unlock()
+		})
+		letti, muti, rifiuti := e.letti, e.muti, e.rifiuti
 		st.aggiungiSwitch(letti)
-		s.avanza(a, len(l), len(letti))
+		var note []string
+		if len(e.seguiti) > 0 {
+			note = append(note, fmt.Sprintf("%d of them found through the neighbours", len(e.seguiti)))
+		}
+		if len(e.vicini) > 0 {
+			note = append(note, fmt.Sprintf("%s did not answer (%s)", plurale(len(e.vicini), "neighbour"), elencoCorto(e.vicini)))
+		}
+		s.Lock()
+		a.nota = strings.Join(note, "; ")
+		s.Unlock()
 		if ctx.Err() != nil || len(muti)+len(rifiuti) == 0 {
 			return nil
 		}
-		slices.Sort(muti)
-		slices.Sort(rifiuti)
 		rif := fmt.Sprintf("SNMP is on but %d of %d did not answer this community (%s). Possible reasons: version 2c is not allowed, this computer's address is not accepted, or the community is different there", len(rifiuti), len(l), elencoCorto(rifiuti))
 		if len(letti) == 0 && len(rifiuti) > 0 {
 			return errors.New(rif)
@@ -394,7 +374,6 @@ func (s *sessione) leggiGliSwitch(indirizzi []string, com string) error {
 			return errors.New("no switch replied: SNMP is off, or this computer is not allowed to read")
 		}
 		s.Lock()
-		var note []string
 		if len(muti) > 0 {
 			note = append(note, "no reply from: "+elencoCorto(muti))
 		}
@@ -457,20 +436,55 @@ func (s *stato) aggiungiSwitch(letti []*switchLetto) {
 		}
 	}
 	for _, x := range letti {
-		for ip, m := range x.arp {
-			for _, k := range noti[m] {
-				if r := s.S.Mac.di(k); r != nil && !r.IP.ha(ip) && r.IP.n() < 64 {
-					r.IP.metti(ip, &vistoIP{Primo: t, Ultimo: t, Via: "router"})
-				}
+		x.vlanDelleReti(noti, nostra)
+		// l'apparato stesso, in ogni rete dove ha un indirizzo
+		miei := map[string]bool{}
+		for _, r := range x.Reti {
+			p := x.porta(r.Porta)
+			if p == nil || p.Mac == "" {
+				continue
+			}
+			k := strconv.Itoa(r.Vlan) + "|" + p.Mac
+			if l := noti[p.Mac]; len(x.Reti) == 1 && len(l) > 0 {
+				k = l[0]
+			}
+			v, m := divisa(k)
+			q, nuovo := s.rec(intero(v), m)
+			if nuovo {
+				q.Tabella = t
+				noti[m] = append(noti[m], k)
+			}
+			if !q.IP.ha(r.IP) && q.IP.n() < 64 {
+				q.IP.metti(r.IP, &vistoIP{Primo: t, Ultimo: t, Via: "suo"})
+			}
+			miei[k] = true
+		}
+		// chi il router conosce: gli apparati delle altre reti da qui non si sentono
+		for _, v := range x.arp {
+			vl, ok := x.vlanDi(v.ip)
+			k := strconv.Itoa(vl) + "|" + v.mac
+			l := noti[v.mac]
+			switch {
+			case len(l) == 0 && !ok:
+				continue
+			case len(l) == 0:
+				r, _ := s.rec(vl, v.mac)
+				r.Tabella = t
+				noti[v.mac] = []string{k}
+			case !slices.Contains(l, k):
+				k = l[0]
+			}
+			if r := s.S.Mac.di(k); r != nil && !r.IP.ha(v.ip) && r.IP.n() < 64 {
+				r.IP.metti(v.ip, &vistoIP{Primo: t, Ultimo: t, Via: "router"})
 			}
 		}
 		// nome e modello vanno anche sull'apparato
 		for _, k := range s.S.Mac.chiavi {
 			r, m := s.S.Mac.m[k], k[strings.Index(k, "|")+1:]
-			if m == x.Mac && m != "" || r.IP.ha(x.IP) || slices.ContainsFunc(x.Altri, r.IP.ha) {
+			if miei[k] || m == x.Mac && m != "" || r.IP.ha(x.IP) || slices.ContainsFunc(x.Altri, r.IP.ha) {
 				s.info(r, "nome", x.Nome)
 				s.info(r, "modello", x.Modello)
-				if len(x.Visti) > 0 {
+				if len(x.Visti) > 0 || len(x.Reti) > 1 {
 					s.info(r, "ponte", "read via SNMP")
 				}
 			}
@@ -510,6 +524,7 @@ type switchVisto struct {
 	Modello string       `json:"modello"`
 	Ora     float64      `json:"ora"`
 	Porte   []portaVista `json:"porte"`
+	Reti    []reteSwitch `json:"reti,omitempty"`
 }
 
 type cavo struct {
@@ -560,6 +575,13 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 		for _, ip := range x.Altri {
 			perIP[ip] = i
 		}
+		for _, r := range x.Reti {
+			if j, ok := perIP[r.IP]; !ok {
+				perIP[r.IP] = i
+			} else if j != i && r.IP != sw[max(j, 0)].IP {
+				perIP[r.IP] = -1 // lo stesso indirizzo di fabbrica su due apparati
+			}
+		}
 		if n := strings.ToLower(x.Nome); n != "" {
 			if _, ok := perNome[n]; ok {
 				perNome[n] = -1
@@ -577,7 +599,7 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 		if j, ok := suo[v.Mac]; ok && v.Mac != "" && j >= 0 {
 			return j
 		}
-		if j, ok := perIP[v.IP]; ok {
+		if j, ok := perIP[v.IP]; ok && j >= 0 {
 			return j
 		}
 		if j, ok := perNome[strings.ToLower(v.Nome)]; ok {
@@ -715,7 +737,7 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 
 	out := []switchVisto{}
 	for i, x := range sw {
-		w := switchVisto{IP: x.IP, Nome: x.Nome, Modello: x.Modello, Ora: x.Ora, Porte: []portaVista{}}
+		w := switchVisto{IP: x.IP, Nome: x.Nome, Modello: x.Modello, Ora: x.Ora, Porte: []portaVista{}, Reti: x.Reti}
 		if d := a.perIP["|"+x.IP]; d != nil {
 			w.ID = d.ID
 		}
