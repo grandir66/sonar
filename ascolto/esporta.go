@@ -352,7 +352,7 @@ func report(v *vistaRete, svg string, pagine []string) string {
 // pdf stampa il report con Chrome, Edge o Chromium: falso se non ce n'è uno o non ci riesce.
 func pdf(origine, dest string) bool {
 	l := []string{"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/Applications/Chromium.app/Contents/MacOS/Chromium"}
-	for _, n := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge"} {
+	for _, n := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "chrome", "msedge"} {
 		l = append(l, trova(n))
 	}
 	for _, x := range l {
@@ -363,7 +363,7 @@ func pdf(origine, dest string) bool {
 		if err != nil {
 			return false
 		}
-		arg := []string{"--headless", "--disable-gpu", "--no-pdf-header-footer", "--user-data-dir=" + t, "--print-to-pdf=" + dest, (&url.URL{Scheme: "file", Path: origine}).String()}
+		arg := []string{"--headless", "--disable-gpu", "--no-pdf-header-footer", "--user-data-dir=" + t, "--print-to-pdf=" + dest, (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(origine), "/")}).String()}
 		if os.Geteuid() == 0 {
 			arg = append([]string{"--no-sandbox"}, arg...)
 		}

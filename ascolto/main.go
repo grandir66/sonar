@@ -34,6 +34,11 @@ func apriFuori(x string) {
 	if suMac {
 		c = exec.Command("open", x)
 	}
+	if suWin {
+		if c = exec.Command("explorer.exe", x); strings.HasPrefix(x, "http") {
+			c = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", x)
+		}
+	}
 	if c.Start() == nil {
 		go c.Wait()
 	}
@@ -76,7 +81,7 @@ func (s *sessione) situazione(da string) map[string]any {
 	defer s.stato.Unlock()
 	vivo := s.vivo()
 	ver := fmt.Sprintf("%d-%d-%t-%s-%d", s.numero, s.stato.S.Pacchetti, vivo, s.errore, s.giro)
-	x := map[string]any{"versione": ver, "vivo": vivo, "errore": s.errore, "porta": s.porta, "adesso": secondi(time.Now()), "cartella": s.dir, "avviata": nil, "fine_prevista": nil}
+	x := map[string]any{"versione": ver, "vivo": vivo, "errore": s.errore, "porta": s.porta, "adesso": secondi(time.Now()), "cartella": s.dir, "aperta": s.porta == "" && !vivo && s.stato.S.Mac.n() > 0, "avviata": nil, "fine_prevista": nil}
 	if vivo {
 		x["avviata"], x["fine_prevista"] = secondi(s.avviata), secondi(s.fine)
 	}
@@ -160,6 +165,25 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 			err = errors.New("there is nothing to save yet")
 		}
 		return map[string]string{"file": f}, err
+	case "/api/riapri":
+		var x struct{ Nome string }
+		if err := leggi(&x); err != nil {
+			return nil, err
+		}
+		if !slices.Contains(s.salvati(), x.Nome) { // solo i nomi dell'elenco, mai un percorso
+			return nil, errors.New("session not found")
+		}
+		f, err := s.leggiSalvato(x.Nome)
+		if err != nil {
+			return nil, err
+		}
+		return nil, s.apri(f, x.Nome)
+	case "/api/riprendi":
+		var x struct{ Porta string }
+		if err := leggi(&x); err != nil {
+			return nil, err
+		}
+		return nil, s.riprendi(x.Porta)
 	case "/api/cerca":
 		var x struct {
 			Porta, Titolo string
@@ -170,17 +194,23 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 		}
 		return nil, s.cercaApparati(x.Porta, x.Titolo, x.Reti)
 	case "/api/controlla":
-		var x struct{ Apparati []string }
+		var x struct {
+			Apparati []string
+			colTag
+		}
 		if err := leggi(&x); err != nil {
 			return nil, err
 		}
-		return nil, s.controllaPorte(x.Apparati)
+		return nil, s.controllaPorte(x.Apparati, x.colTag)
 	case "/api/riconosci":
-		var x struct{ Apparati []string }
+		var x struct {
+			Apparati []string
+			colTag
+		}
 		if err := leggi(&x); err != nil {
 			return nil, err
 		}
-		return nil, s.riconosci(x.Apparati)
+		return nil, s.riconosci(x.Apparati, x.colTag)
 	case "/api/switch":
 		var x struct {
 			Indirizzi []string
@@ -285,6 +315,9 @@ func main() {
 	log.SetFlags(0)
 	casa, _ := os.UserHomeDir()
 	cart := filepath.Join(casa, "sonar")
+	if suWin {
+		cart = filepath.Join(casa, "Sonar")
+	}
 	if suMac {
 		cart = filepath.Join(casa, "Documents", "Sonar")
 	}
@@ -322,6 +355,9 @@ func main() {
 	}
 	u := fmt.Sprintf("http://%s/?g=%s", l.Addr(), g)
 	fmt.Println(u)
+	if suWin {
+		fmt.Println("Sonar is open in your browser. Keep this window open: closing it closes Sonar.")
+	}
 	basta := make(chan os.Signal, 1)
 	signal.Notify(basta, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	go func() { log.Fatal(http.Serve(l, gestore(s, g))) }()

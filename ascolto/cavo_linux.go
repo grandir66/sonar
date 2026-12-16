@@ -3,31 +3,26 @@ package main
 import (
 	"encoding/binary"
 	"errors"
-	"maps"
 	"net"
-	"net/netip"
 	"os"
-	"sync"
+	"sync/atomic"
 	"syscall"
 )
 
 func legaScheda(fd int, i *net.Interface) error { return syscall.BindToDevice(fd, i.Name) }
 
-// arpDiretto serve solo per le VLAN col tag: per la propria rete basta legarsi alla scheda, la strada diretta resta anche con la VPN accesa.
-// Il kernel toglie il tag dai pacchetti in arrivo e lo consegna a parte (PACKET_AUXDATA).
-type arpDiretto struct {
-	fd      int
-	mac     net.HardwareAddr
-	io      netip.Addr
-	mu      sync.Mutex
-	sentiti map[string]string
-	fermo   bool
-	finito  chan struct{}
+// filo scrive e legge trame intere sulla scheda, tag della VLAN compreso. Il kernel toglie il tag da quelle in arrivo e lo consegna
+// a parte (PACKET_AUXDATA): qui lo si rimette al suo posto, così il resto è uguale al Mac.
+type filo struct {
+	fd     int
+	mac    net.HardwareAddr
+	fermo  atomic.Bool
+	finito chan struct{}
 }
 
 const solPacket, packetAux, tagValido = 263, 8, 1 << 4
 
-func apriARP(scheda string, io netip.Addr) (*arpDiretto, error) {
+func apriCavo(scheda string, filtro []istruzione, riceve func([]byte)) (*filo, error) {
 	i, err := net.InterfaceByName(scheda)
 	if err != nil {
 		return nil, err
@@ -44,17 +39,13 @@ func apriARP(scheda string, io netip.Addr) (*arpDiretto, error) {
 		}
 		return nil, err
 	}
+	var q []syscall.SockFilter
+	for _, x := range filtro {
+		q = append(q, syscall.SockFilter{Code: x.cosa, Jt: x.si, Jf: x.no, K: x.k})
+	}
 	for _, f := range []func() error{
 		func() error { return syscall.SetsockoptInt(fd, solPacket, packetAux, 1) },
-		func() error {
-			return syscall.AttachLsf(fd, []syscall.SockFilter{ // solo ARP, anche col tag ancora al suo posto
-				*syscall.LsfStmt(syscall.BPF_LD|syscall.BPF_H|syscall.BPF_ABS, 12),
-				*syscall.LsfJump(syscall.BPF_JMP|syscall.BPF_JEQ|syscall.BPF_K, 0x806, 1, 0),
-				*syscall.LsfJump(syscall.BPF_JMP|syscall.BPF_JEQ|syscall.BPF_K, 0x8100, 0, 1),
-				*syscall.LsfStmt(syscall.BPF_RET|syscall.BPF_K, 128),
-				*syscall.LsfStmt(syscall.BPF_RET|syscall.BPF_K, 0),
-			})
-		},
+		func() error { return syscall.AttachLsf(fd, q) },
 		func() error {
 			return syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &syscall.Timeval{Usec: 200000})
 		},
@@ -65,59 +56,41 @@ func apriARP(scheda string, io netip.Addr) (*arpDiretto, error) {
 			return nil, err
 		}
 	}
-	a := &arpDiretto{fd: fd, mac: i.HardwareAddr, io: io, sentiti: map[string]string{}, finito: make(chan struct{})}
-	go a.leggi()
-	return a, nil
+	c := &filo{fd: fd, mac: i.HardwareAddr, finito: make(chan struct{})}
+	go c.leggi(riceve)
+	return c, nil
 }
 
-func (a *arpDiretto) leggi() {
-	defer close(a.finito)
-	b, di := make([]byte, 256), make([]byte, 256)
-	for {
-		a.mu.Lock()
-		f := a.fermo
-		a.mu.Unlock()
-		if f {
-			return
-		}
-		n, m, _, _, err := syscall.Recvmsg(a.fd, b, di, 0)
+func (c *filo) leggi(riceve func([]byte)) {
+	defer close(c.finito)
+	b, di := make([]byte, 1<<16), make([]byte, 256) // il kernel può consegnare più segmenti fusi in uno
+	for !c.fermo.Load() {
+		n, m, _, _, err := syscall.Recvmsg(c.fd, b[4:], di, 0)
 		if err != nil {
 			if err == syscall.EINTR || err == syscall.EAGAIN {
 				continue
 			}
 			return
 		}
-		vlan, ip, mac := risposteARP(b[:n])
-		if ip == "" {
-			continue
-		}
+		t := b[4 : 4+n]
 		l, _ := syscall.ParseSocketControlMessage(di[:m])
 		for _, x := range l {
-			if x.Header.Level == solPacket && x.Header.Type == packetAux && len(x.Data) >= 18 && binary.NativeEndian.Uint32(x.Data)&tagValido != 0 {
-				vlan = int(binary.NativeEndian.Uint16(x.Data[16:])) & 4095
+			if n >= 14 && x.Header.Level == solPacket && x.Header.Type == packetAux && len(x.Data) >= 18 && binary.NativeEndian.Uint32(x.Data)&tagValido != 0 {
+				copy(b, b[4:16])
+				binary.BigEndian.PutUint16(b[12:], 0x8100)
+				binary.BigEndian.PutUint16(b[14:], binary.NativeEndian.Uint16(x.Data[16:]))
+				t = b[:4+n]
 			}
 		}
-		a.mu.Lock()
-		a.sentiti[chiaveARP(vlan, ip)] = mac
-		a.mu.Unlock()
+		riceve(t)
 	}
 }
 
-func (a *arpDiretto) chiedi(vlan int, ip netip.Addr) error {
-	_, err := syscall.Write(a.fd, domandaARP(a.mac, a.io, ip, vlan))
-	return err
-}
+func (c *filo) manda(b []byte) error { _, err := syscall.Write(c.fd, b); return err }
 
-func (a *arpDiretto) vicini() map[string]string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return maps.Clone(a.sentiti)
-}
-
-func (a *arpDiretto) chiudi() {
-	a.mu.Lock()
-	a.fermo = true
-	a.mu.Unlock()
-	<-a.finito
-	syscall.Close(a.fd)
+func (c *filo) chiudi() {
+	if !c.fermo.Swap(true) {
+		<-c.finito
+		syscall.Close(c.fd)
+	}
 }

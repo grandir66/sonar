@@ -1,6 +1,6 @@
 # Sonar
 
-Passive network listening with a live map, for Mac and Linux. Sonar listens to the announcements every device makes and draws networks, VLANs, routers and devices as it finds them. It also runs a few active scans, only when you ask.
+Passive network listening with a live map, for Mac, Linux and Windows. Sonar listens to the announcements every device makes and draws networks, VLANs, routers and devices as it finds them. It also runs a few active scans, only when you ask.
 
 ![Map of the networks, with their gateways and device types](docs/networks.png)
 
@@ -29,6 +29,7 @@ Get the latest files from [Releases](https://github.com/grandir66/sonar/releases
 | `Sonar-mac.zip` | Mac with macOS 13 or later, Apple and Intel |
 | `sonar-linux-amd64` | Linux on normal PCs and servers |
 | `sonar-linux-arm64` | Linux on ARM (Raspberry Pi and similar) |
+| `sonar-windows-amd64.exe` | Windows 10 and 11, 64 bit (new, still little tested) |
 
 **Mac**: unzip and drag Sonar to Applications. The app is not signed with an Apple account, so macOS blocks it the first time: allow it in System Settings, Privacy & Security, "Open Anyway". When you press Start, macOS may ask for the administrator password, needed to read network traffic.
 
@@ -38,6 +39,8 @@ Get the latest files from [Releases](https://github.com/grandir66/sonar/releases
 chmod +x sonar-linux-amd64 && sudo ./sonar-linux-amd64
 ```
 
+**Windows**: install [Wireshark](https://www.wireshark.org/download.html) and leave Npcap selected: Sonar uses both. Then double-click `sonar-windows-amd64.exe`. The program is not signed, so SmartScreen may stop it: "More info", "Run anyway". The map opens in the browser; keep the black window open, closing it closes Sonar. Many Windows network cards hide VLAN tags: if tagged VLANs do not show up, use a Mac or Linux.
+
 Sonar prints a local address to open in the browser. The page is only reachable from the same computer.
 
 Optional: `nmap` for service versions in port scans, Chrome, Edge or Chromium for the PDF report.
@@ -46,9 +49,10 @@ Optional: `nmap` for service versions in port scans, Chrome, Edge or Chromium fo
 
 - **Listen**: passive, never transmits. On a normal port it hears announcements only; on a mirror port it also shows who talks to whom.
 - **Find devices**: ARP search on the network this computer is connected to and, with the 802.1Q tag added to its packets, on the VLANs the switch port carries. On Linux tagged VLANs need `sudo setcap cap_net_raw+ep` on the program; on Mac, access to the capture devices (ChmodBPF, from Wireshark).
-- **Identify devices**: asks for name, model and services (mDNS, SSDP, NetBIOS, DNS, web page title). Never tries passwords.
+- **Identify devices**: asks for name, model and services (mDNS, SSDP, NetBIOS, DNS, web page title). Never tries passwords. Like port scans, it can work inside tagged VLANs, with an address from DHCP or one you type.
 - **Read switches**: links between switches, ports, errors and which port each device is plugged into. From one switch it continues to the neighbours it announces, and adds the networks behind the routers. Needs read-only SNMP v2c. The community is never saved.
 - **Scan ports**: open ports, with versions if `nmap` is installed.
+- **Sessions**: every session is saved. Reopen it later, continue its scans or pass its `session.json` to a colleague.
 - **Compare**: what is new, missing or changed since an earlier session.
 - **Export**: PDF, PNG, HTML and CSV.
 
@@ -72,4 +76,4 @@ Needs Go 1.27 or later. No external libraries.
 go build -o sonar ./ascolto
 ```
 
-On a Mac, `bash scripts/costruisci.sh` builds the app and the Linux files into `dist/` (Apple command line tools needed). Code comments are in Italian.
+On a Mac, `bash scripts/costruisci.sh` builds the app and the Linux and Windows files into `dist/` (Apple command line tools needed). Code comments are in Italian.

@@ -245,6 +245,22 @@ func controllaReti(l []reteCerca) (out []reteCerca, tot int, err error) {
 	return
 }
 
+// riprendi continua un ascolto riaperto, dalla porta scelta: lo ha confermato chi sta davanti. Il file di prima resta com'era: ciò che si
+// aggiunge va in una cartella nuova, così i due si possono confrontare.
+func (s *sessione) riprendi(p string) error {
+	s.Lock()
+	defer s.Unlock()
+	if s.vivo() || s.inControllo() {
+		return errors.New("something is still running: stop it first")
+	}
+	if !slices.ContainsFunc(porte(), func(x porta) bool { return x.ID == p }) {
+		return errors.New("unknown interface")
+	}
+	s.porta = p
+	s.giro++
+	return nil
+}
+
 // stessoPosto: i risultati non si mescolano con un ascolto fatto altrove. Da chiamare col lucchetto della sessione.
 func (s *sessione) stessoPosto(p string) error {
 	if s.inControllo() {
@@ -254,7 +270,7 @@ func (s *sessione) stessoPosto(p string) error {
 	vuoto := s.stato.S.Mac.n() == 0
 	s.stato.Unlock()
 	if !vuoto && s.porta == "" {
-		return errors.New("you are viewing a saved session, possibly from another network: start a new one first")
+		return errors.New("this is a saved session: press “Scan the network…” to continue it from this computer")
 	}
 	if !vuoto && p != "" && p != s.porta {
 		return fmt.Errorf("this map belongs to interface %s: pick that one, or start a new session", s.porta)
@@ -316,12 +332,12 @@ func (s *sessione) giroARP(ctx context.Context, a *attivita, st *stato, p string
 	var chiedi func(int, netip.Addr) error
 	// meglio le nostre richieste sul cavo; senza il permesso si fa chiedere al sistema
 	var errCavo error
-	if suMac || colTag {
+	if suMac || suWin || colTag {
 		var d *arpDiretto
 		if d, errCavo = apriARP(p, io); errCavo == nil {
 			defer d.chiudi()
 			vicini, chiedi = d.vicini, d.chiedi
-		} else if colTag {
+		} else if colTag || suWin {
 			return errCavo
 		}
 	}
@@ -513,7 +529,25 @@ func (d *dispositivo) produzione() bool {
 	return d.Tipo == tipoProduzion || slices.ContainsFunc(d.Proto, func(p string) bool { return voceDi(p).famiglia == "Industrial" })
 }
 
-func (s *sessione) controllaPorte(id []string) error {
+// annota scrive nell'esito ciò che non è andato. Se non si è provato nessuno, è un errore.
+func (s *sessione) annota(a *attivita, note []string, provati int) error {
+	if len(note) == 0 {
+		return nil
+	}
+	if provati == 0 {
+		return errors.New(strings.Join(note, "; "))
+	}
+	s.Lock()
+	a.nota = strings.Join(note, "; ")
+	s.Unlock()
+	return nil
+}
+
+func (s *sessione) controllaPorte(id []string, q colTag) error {
+	miei, err := q.controlla()
+	if err != nil {
+		return err
+	}
 	s.Lock()
 	defer s.Unlock()
 	if err := s.stessoPosto(""); err != nil {
@@ -550,10 +584,28 @@ func (s *sessione) controllaPorte(id []string) error {
 	if trova("nmap") != "" {
 		c.Con = "nmap"
 	}
+	// nmap passa dal sistema, che nelle VLAN col tag non ha un indirizzo: là si usa il controllo nostro
+	var dentro, normali []bersaglio
+	for _, b := range l {
+		if q.Tag && b.vlan() != 0 {
+			dentro = append(dentro, b)
+		} else {
+			normali = append(normali, b)
+		}
+	}
+	conNormali, scheda := c.Con, s.porta
+	if len(dentro) > 0 {
+		if c.Con = "basic scan with VLAN tag"; len(normali) > 0 {
+			c.Con = conNormali + ", and basic scan with VLAN tag"
+		}
+		s.stato.Lock()
+		s.stato.mio = macDi(scheda)
+		s.stato.Unlock()
+	}
 	s.comincia(c, func(ctx context.Context, a *attivita, st *stato) error {
 		fatti, aperti := 0, 0
 		var m sync.Mutex
-		esito := func(ip string, p []portaAperta) {
+		esito := func(con, ip string, p []portaAperta) {
 			m.Lock()
 			defer m.Unlock()
 			i := slices.IndexFunc(l, func(b bersaglio) bool { return b.ip == ip })
@@ -563,7 +615,7 @@ func (s *sessione) controllaPorte(id []string) error {
 			st.Lock()
 			t := float64(time.Now().Unix())
 			st.segna(t)
-			st.S.Porte.metti(l[i].chiave, &esitoPorte{t, a.Con, p})
+			st.S.Porte.metti(l[i].chiave, &esitoPorte{t, con, p})
 			st.Unlock()
 			fatti++
 			if len(p) > 0 {
@@ -574,11 +626,23 @@ func (s *sessione) controllaPorte(id []string) error {
 			s.giro++
 			s.Unlock()
 		}
-		if a.Con == "nmap" {
-			return conNmap(ctx, l, esito)
+		solo := len(l) == 1
+		var err error
+		if len(normali) > 0 {
+			e := func(ip string, p []portaAperta) { esito(conNormali, ip, p) }
+			if conNormali == "nmap" {
+				err = conNmap(ctx, normali, solo, e)
+			} else {
+				conIlNostro(ctx, normali, solo, func(bersaglio) (context.Context, bool) { return ctx, true }, e)
+			}
 		}
-		conIlNostro(ctx, l, esito)
-		return nil
+		if len(dentro) == 0 || ctx.Err() != nil {
+			return err
+		}
+		via, note, chiudi := smista(ctx, scheda, dentro, true, miei)
+		defer chiudi()
+		conIlNostro(ctx, dentro, solo, via, func(ip string, p []portaAperta) { esito("basic scan with VLAN tag", ip, p) })
+		return cmp.Or(err, s.annota(a, note, fatti))
 	})
 	return nil
 }
@@ -614,12 +678,12 @@ type hostNmap struct {
 	} `xml:"ports>port"`
 }
 
-func argomentiNmap(l []bersaglio) []string {
+func argomentiNmap(l []bersaglio, solo bool) []string {
 	// -sT: connessioni normali, senza bisogno di amministratore. -Pn: gli apparati sono già noti.
 	arg := []string{"-n", "-Pn", "-sT", "-sV", "--version-light", "-T3", "--open",
 		// chi scarta le richieste farebbe rallentare nmap da solo, da 80 secondi a oltre 4 minuti
 		"--min-parallelism", "20", "--max-retries", "1", "--max-rtt-timeout", "500ms", "--host-timeout", "5m", "--max-hostgroup", "16", "-oX", "-"}
-	if len(l) > 1 {
+	if !solo {
 		var p []string
 		for _, n := range porteProduzione() {
 			p = append(p, strconv.Itoa(n))
@@ -632,8 +696,8 @@ func argomentiNmap(l []bersaglio) []string {
 	return arg
 }
 
-func conNmap(ctx context.Context, l []bersaglio, esito func(string, []portaAperta)) error {
-	c := exec.CommandContext(ctx, trova("nmap"), argomentiNmap(l)...)
+func conNmap(ctx context.Context, l []bersaglio, solo bool, esito func(string, []portaAperta)) error {
+	c := exec.CommandContext(ctx, trova("nmap"), argomentiNmap(l, solo)...)
 	var errori coda
 	c.Stderr = &errori
 	o, err := c.StdoutPipe()
@@ -711,9 +775,9 @@ func leggiNmap(r io.Reader, l []bersaglio, esito func(string, []portaAperta)) (s
 }
 
 // conIlNostro prova ad aprire le porte che l'app conosce, e chiude subito: niente versioni.
-func conIlNostro(ctx context.Context, l []bersaglio, esito func(string, []portaAperta)) {
+func conIlNostro(ctx context.Context, l []bersaglio, solo bool, via func(bersaglio) (context.Context, bool), esito func(string, []portaAperta)) {
 	numeri := slices.Sorted(maps.Keys(porteTCP))
-	if len(l) > 1 {
+	if !solo {
 		no := porteProduzione()
 		numeri = slices.DeleteFunc(numeri, func(n int) bool { return slices.Contains(no, n) })
 	}
@@ -729,7 +793,11 @@ func conIlNostro(ctx context.Context, l []bersaglio, esito func(string, []portaA
 		}
 		g.Go(func() {
 			defer func() { <-posti }()
-			aperte := provaPorte(ctx, b.ip, numeri)
+			v, si := via(b)
+			if !si {
+				return
+			}
+			aperte := provaPorte(v, b.ip, numeri)
 			if ctx.Err() == nil {
 				esito(b.ip, aperte)
 			}
@@ -747,8 +815,7 @@ func provaPorte(ctx context.Context, ip string, numeri []int) []portaAperta {
 		posti <- struct{}{}
 		g.Go(func() {
 			defer func() { <-posti }()
-			d := net.Dialer{Timeout: time.Second}
-			if c, err := d.DialContext(ctx, "tcp4", net.JoinHostPort(ip, strconv.Itoa(n))); err == nil {
+			if c, err := allaccia(ctx, "tcp4", net.JoinHostPort(ip, strconv.Itoa(n)), time.Second); err == nil {
 				c.Close()
 				m.Lock()
 				buone = append(buone, n)
@@ -760,7 +827,11 @@ func provaPorte(ctx context.Context, ip string, numeri []int) []portaAperta {
 	slices.Sort(buone)
 	out := []portaAperta{}
 	for _, n := range buone {
-		out = append(out, portaAperta{Porta: "tcp/" + strconv.Itoa(n), Nome: porteTCP[n]})
+		p := portaAperta{Porta: "tcp/" + strconv.Itoa(n), Nome: porteTCP[n]}
+		if ctx.Value(chiavePila{}) != nil { // qui nmap non arriva: la versione la dice il servizio, se vuole
+			p.Versione = taglia(insegna(ctx, ip, n), 80)
+		}
+		out = append(out, p)
 	}
 	return out
 }

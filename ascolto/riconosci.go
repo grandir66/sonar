@@ -36,7 +36,11 @@ func agg(l *[]string, t string) {
 	}
 }
 
-func (s *sessione) riconosci(id []string) error {
+func (s *sessione) riconosci(id []string, q colTag) error {
+	miei, err := q.controlla()
+	if err != nil {
+		return err
+	}
 	s.Lock()
 	defer s.Unlock()
 	if err := s.stessoPosto(""); err != nil {
@@ -45,18 +49,17 @@ func (s *sessione) riconosci(id []string) error {
 	s.stato.Lock()
 	per := perID(vista(s.stato.S))
 	s.stato.Unlock()
-	type chi struct{ id, ip string }
-	var l []chi
+	var l []bersaglio // qui la chiave è l'apparato: VLAN|MAC
 	var ip []string
 	for _, i := range id {
 		d := per[i]
-		if d == nil || d.Mac == "" || len(d.IP) == 0 || !interno(d.IP[0]) || slices.ContainsFunc(l, func(c chi) bool { return c.id == i }) {
+		if d == nil || d.Mac == "" || len(d.IP) == 0 || !interno(d.IP[0]) || slices.ContainsFunc(l, func(c bersaglio) bool { return c.chiave == i }) {
 			continue
 		}
 		if d.produzione() && len(id) > 1 {
 			return errors.New(d.chi() + " is an industrial device: query it on its own, from its details panel")
 		}
-		l = append(l, chi{i, d.IP[0]})
+		l = append(l, bersaglio{i, d.IP[0]})
 		ip = append(ip, d.IP[0])
 	}
 	if len(l) == 0 {
@@ -65,7 +68,18 @@ func (s *sessione) riconosci(id []string) error {
 	if len(l) > bersagliMax {
 		return errors.New("too many devices: narrow them down with the filters")
 	}
-	s.comincia(controllo{Cosa: "Identify devices", Dove: elencoCorto(ip), Con: "mDNS, SSDP, NetBIOS, DNS, web page", Quanti: len(l)}, func(ctx context.Context, a *attivita, st *stato) error {
+	con, scheda := "mDNS, SSDP, NetBIOS, DNS, web page", s.porta
+	q.Tag = q.Tag && slices.ContainsFunc(l, func(b bersaglio) bool { return b.vlan() != 0 })
+	if q.Tag {
+		con += ", with VLAN tag"
+		s.stato.Lock()
+		s.stato.mio = macDi(scheda)
+		s.stato.Unlock()
+	}
+	s.comincia(controllo{Cosa: "Identify devices", Dove: elencoCorto(ip), Con: con, Quanti: len(l)}, func(ctx context.Context, a *attivita, st *stato) error {
+		via, note, chiudi := smista(ctx, scheda, l, q.Tag, miei)
+		defer chiudi()
+		provati := 0
 		var g sync.WaitGroup
 		var m sync.Mutex
 		fatti, buoni := 0, 0
@@ -77,10 +91,17 @@ func (s *sessione) riconosci(id []string) error {
 				if ctx.Err() != nil {
 					return
 				}
-				x := interroga(ctx, c.ip)
-				st.riconosciuto(c.id, x)
+				x := &scoperta{}
+				ctx, si := via(c)
+				if si {
+					x = interroga(ctx, c.ip)
+					st.riconosciuto(c.chiave, x)
+				}
 				m.Lock()
 				defer m.Unlock()
+				if si {
+					provati++
+				}
 				fatti++
 				if !x.vuota() {
 					buoni++
@@ -92,7 +113,7 @@ func (s *sessione) riconosci(id []string) error {
 			})
 		}
 		g.Wait()
-		return nil
+		return s.annota(a, note, provati)
 	})
 	return nil
 }
@@ -140,7 +161,7 @@ func interroga(ctx context.Context, ip string) *scoperta {
 
 // domanda manda un pacchetto e passa a f ogni risposta, finché non tace.
 func domanda(ctx context.Context, ip, porta string, b []byte, attesa time.Duration, f func([]byte)) {
-	c, err := chiama(ip, 2*time.Second).Dial("udp4", net.JoinHostPort(ip, porta))
+	c, err := allaccia(ctx, "udp4", net.JoinHostPort(ip, porta), 2*time.Second)
 	if err != nil {
 		return
 	}
@@ -308,7 +329,9 @@ func scarica(ctx context.Context, u string) ([]byte, http.Header) {
 	if err != nil {
 		return nil, nil
 	}
-	t := &http.Transport{Proxy: nil, DisableKeepAlives: true, TLSHandshakeTimeout: 4 * time.Second,
+	t := &http.Transport{Proxy: nil, DialContext: func(ctx context.Context, _, dove string) (net.Conn, error) {
+		return allaccia(ctx, "tcp4", dove, 4*time.Second)
+	}, DisableKeepAlives: true, TLSHandshakeTimeout: 4 * time.Second,
 		// certificati fatti in casa e cifrature vecchie sono la norma: qui si guarda soltanto, non si manda niente di riservato
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS10}}
 	c := http.Client{Transport: t, Timeout: 5 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {

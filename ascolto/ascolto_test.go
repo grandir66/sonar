@@ -344,10 +344,10 @@ func TestProduzioneSoloDaSola(t *testing.T) {
 		s.stato.trovato(netip.AddrFrom4([4]byte{10, 0, 0, byte(2 + i)}), m)
 		s.stato.S.Mac.di("0|"+m).Proto.metti("Modbus", 1)
 	}
-	if s.controllaPorte([]string{"0|" + mP, "0|" + mQ}) == nil {
+	if s.controllaPorte([]string{"0|" + mP, "0|" + mQ}, colTag{}) == nil {
 		t.Error("apparati di produzione accettati in gruppo")
 	}
-	a := strings.Join(argomentiNmap([]bersaglio{{ip: "10.0.0.2"}, {ip: "10.0.0.3"}}), " ")
+	a := strings.Join(argomentiNmap([]bersaglio{{ip: "10.0.0.2"}, {ip: "10.0.0.3"}}, false), " ")
 	if !strings.Contains(a, "--exclude-ports") || !strings.Contains(a, "502") {
 		t.Error(a)
 	}
@@ -360,4 +360,57 @@ func TestAscoltoVecchioInItaliano(t *testing.T) {
 	}
 	d := vista(s.S).Dispositivi[0]
 	uguale(t, []string{d.Tipo, d.Ruoli[0], s.S.Eventi[0].Testo}, []string{"Printers", "DHCP server", "Identified: router (VRRP)"})
+}
+
+// Una sessione riaperta si prosegue solo dopo averlo detto, e l'originale non si tocca.
+func TestRiapriEProsegui(t *testing.T) {
+	st, _ := prova(t, arp(mP, "10.0.0.2", "10.0.0.1", 0))
+	s := nuovaSessione(t.TempDir())
+	s.stato = st
+	s.stato.S.Titolo = "sede"
+	f, err := s.salva()
+	if err != nil || f == "" {
+		t.Fatal(f, err)
+	}
+	prima, _ := os.ReadFile(f)
+	nome := filepath.Base(filepath.Dir(f))
+	b, err := s.leggiSalvato(nome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.apri(b, nome); err != nil {
+		t.Fatal(err)
+	}
+	if s.stessoPosto("") == nil {
+		t.Error("controlli permessi su una sessione salvata senza averlo chiesto")
+	}
+	l := porte()
+	if len(l) == 0 {
+		t.Skip("nessuna porta")
+	}
+	if err := s.riprendi(l[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.stessoPosto(""); err != nil {
+		t.Error(err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	g, err := s.salva()
+	if dopo, _ := os.ReadFile(f); err != nil || g == f || string(dopo) != string(prima) {
+		t.Error("la sessione di partenza è cambiata", f, g, err)
+	}
+}
+
+func TestTracert(t *testing.T) {
+	for r, v := range map[string]string{
+		"  1    <1 ms    <1 ms     1 ms  10.0.0.1 ":               "1 10.0.0.1",
+		"  2     *        *        *     Richiesta scaduta.":      "2 ",
+		"  3    12 ms     *       11 ms  198.51.100.7 ":           "3 198.51.100.7",
+		"Traccia instradamento verso 1.1.1.1 su un massimo di 10": "",
+	} {
+		m := reSaltoWin.FindStringSubmatch(r)
+		if got := strings.Join(m[min(len(m), 1):], " "); got != v {
+			t.Errorf("%q: %q", r, got)
+		}
+	}
 }

@@ -23,15 +23,38 @@ import (
 	"time"
 )
 
-const suMac = runtime.GOOS == "darwin"
+const suMac, suWin = runtime.GOOS == "darwin", runtime.GOOS == "windows"
+
+// lettore: il programma che ascolta. Su Windows è quello di Wireshark.
+func lettore() (string, error) {
+	if suWin {
+		if p := trova("dumpcap"); p != "" {
+			return p, nil
+		}
+		return "", errors.New("Wireshark is missing: install it from wireshark.org, leaving Npcap selected, and try again")
+	}
+	if p := trova("tcpdump"); p != "" {
+		return p, nil
+	}
+	return "", errors.New("tcpdump is missing: install it and try again")
+}
 
 // trova cerca un programma nel PATH e nelle cartelle di sistema, che un'app o un utente normale spesso non hanno.
 func trova(nome string) string {
 	if p, err := exec.LookPath(nome); err == nil {
 		return p
 	}
-	for _, d := range []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"} {
-		if p, err := exec.LookPath(d + "/" + nome); err == nil {
+	l := []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"}
+	if suWin {
+		l = nil
+		for _, v := range []string{"ProgramFiles", "ProgramFiles(x86)"} {
+			if c := os.Getenv(v); c != "" {
+				l = append(l, c+`\Wireshark`, c+`\Nmap`, c+`\Google\Chrome\Application`, c+`\Microsoft\Edge\Application`)
+			}
+		}
+	}
+	for _, d := range l {
+		if p, err := exec.LookPath(filepath.Join(d, nome)); err == nil {
 			return p
 		}
 	}
@@ -81,7 +104,9 @@ func primoIP(porta string) string {
 // porte su cui si può ascoltare.
 func porte() []porta {
 	out := []porta{}
-	if suMac {
+	if suWin {
+		out = porteWin()
+	} else if suMac {
 		nomi := map[string]string{}
 		for _, m := range reNomiMac.FindAllStringSubmatch(uscita(8, "networksetup", "-listallhardwareports"), -1) {
 			nomi[m[2]] = m[1]
@@ -111,7 +136,14 @@ func porte() []porta {
 	}
 	// per prima quella da cui questo computer esce in rete
 	uscente := gruppo(`interface: (\S+)`, uscita(5, "route", "-n", "get", "default"))
-	if !suMac {
+	if suWin {
+		uscente = ""
+		for _, p := range out {
+			if uscente == "" && p.Attiva && gatewayWin(p.ID) != "" {
+				uscente = p.ID
+			}
+		}
+	} else if !suMac {
 		uscente = gruppo(`default .*dev (\S+)`, uscita(5, "ip", "-4", "route", "show", "default"))
 	}
 	peso := func(p porta) int {
@@ -139,6 +171,14 @@ func porte() []porta {
 // gatewayLocale: (ip, mac) del gateway che questo computer già usa su quella porta. Si legge dal sistema, senza trasmettere.
 func gatewayLocale(p string) []string {
 	ip, vicini := "", ""
+	if suWin {
+		ip = gatewayWin(p)
+		if ip == "" {
+			return nil
+		}
+		m := gruppo(`(?m)^\s*`+regexp.QuoteMeta(ip)+`\s+((?:[0-9a-f]{2}-){5}[0-9a-f]{2})\s`, uscita(5, "arp", "-a", ip))
+		return []string{ip, strings.ReplaceAll(m, "-", ":")}
+	}
 	if suMac {
 		ip = gruppo(`gateway: (\d+\.\d+\.\d+\.\d+)`, uscita(5, "route", "-n", "get", "-ifscope", p, "default"))
 	} else {
@@ -160,6 +200,12 @@ func gatewayLocale(p string) []string {
 }
 
 func macDi(p string) string {
+	if suWin {
+		if i, err := net.InterfaceByName(p); err == nil && len(i.HardwareAddr) == 6 {
+			return i.HardwareAddr.String()
+		}
+		return ""
+	}
 	if suMac {
 		return gruppo(`ether ([0-9a-f:]{17})`, uscita(5, "ifconfig", p))
 	}
@@ -169,11 +215,11 @@ func macDi(p string) string {
 
 // senzaPassword: vero se l'utente può già ascoltare.
 func senzaPassword() bool {
-	if os.Geteuid() == 0 {
+	if suWin || os.Geteuid() == 0 {
 		return true
 	}
 	if suMac {
-		return syscall.Access("/dev/bpf0", 6) == nil
+		return puoiAprire("/dev/bpf0")
 	}
 	return strings.Contains(uscita(5, "getcap", trova("tcpdump")), "cap_net_raw")
 }
@@ -211,9 +257,21 @@ type cattura struct {
 func (c *cattura) fifo() string { return filepath.Join(c.canale, "flusso") }
 
 func avviaCattura(porta, filtro, quanto string, libero bool) (*cattura, error) {
-	td := trova("tcpdump")
+	td, err := lettore()
+	if err != nil {
+		return nil, err
+	}
 	arg := []string{"-i", porta, "-n", "-s", quanto, "-U", "-w", "-"}
-	if filtro != "" {
+	if suWin {
+		d, err := dispositivoWin(porta)
+		if err != nil {
+			return nil, err
+		}
+		arg = []string{"-i", d, "-s", quanto, "-q", "-P", "-w", "-"}
+		if filtro != "" {
+			arg = append(arg, "-f", filtro)
+		}
+	} else if filtro != "" {
 		arg = append(arg, filtro)
 	}
 	c := &cattura{finita: make(chan struct{}), aperto: make(chan struct{})}
@@ -227,7 +285,7 @@ func avviaCattura(porta, filtro, quanto string, libero bool) (*cattura, error) {
 			return nil, err
 		}
 		c.canale, c.uscito = d, make(chan struct{})
-		if err := syscall.Mkfifo(c.fifo(), 0o600); err != nil {
+		if err := creaCanale(c.fifo()); err != nil {
 			os.RemoveAll(d)
 			return nil, err
 		}
@@ -260,13 +318,13 @@ func avviaCattura(porta, filtro, quanto string, libero bool) (*cattura, error) {
 func (c *cattura) sblocca() {
 	// un tentativo solo non basta: circa una volta su dieci chi aspetta restava appeso
 	for range 150 {
-		fd, err := syscall.Open(c.fifo(), syscall.O_WRONLY|syscall.O_NONBLOCK, 0)
+		chiudi, err := toccaCanale(c.fifo())
 		select {
 		case <-c.aperto:
 		case <-time.After(20 * time.Millisecond):
 		}
 		if err == nil {
-			syscall.Close(fd)
+			chiudi()
 		}
 		select {
 		case <-c.aperto:
@@ -294,6 +352,8 @@ func (c *cattura) ferma() {
 	c.viva.Store(false)
 	if c.canale != "" {
 		c.sblocca()
+	} else if suWin {
+		c.cmd.Process.Kill() // su Windows non si può chiedere con garbo
 	} else if c.cmd.Process.Signal(syscall.SIGTERM) != nil {
 		c.flusso.Close() // pkexec: stesso caso, senza il nostro permesso
 	}
@@ -311,6 +371,9 @@ func (c *cattura) chiudi() string {
 		}
 		os.RemoveAll(c.canale)
 		return c.errori.String()
+	}
+	if suWin {
+		c.cmd.Process.Kill()
 	}
 	c.cmd.Process.Signal(syscall.SIGTERM)
 	f := make(chan struct{})
@@ -341,6 +404,8 @@ type sessione struct {
 func nuovaSessione(base string) *sessione { return &sessione{base: base, stato: nuovoStato("")} }
 
 func (s *sessione) vivo() bool { return s.cat != nil && s.cat.viva.Load() }
+
+var reDataCartella = regexp.MustCompile(`^\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d`)
 
 var reNomeCartella = regexp.MustCompile(`[^\p{L}\p{N}_ .,-]`)
 
@@ -406,8 +471,8 @@ func (s *sessione) avvia(p string, minuti int, titolo string, tutto bool) error 
 	if !slices.ContainsFunc(porte(), func(x porta) bool { return x.ID == p }) {
 		return errors.New("unknown interface")
 	}
-	if trova("tcpdump") == "" {
-		return errors.New("tcpdump is missing: install it and try again")
+	if _, err := lettore(); err != nil {
+		return err
 	}
 	// In copia: tutto tranne il traffico di questo computer. Bastano i primi 600 byte.
 	fl, quanto := filtro, "1514"
@@ -534,7 +599,10 @@ func (s *sessione) apri(b []byte, nome string) (err error) {
 	}
 	if st.S.Titolo == "" {
 		n := filepath.Base(nome)
-		st.S.Titolo = taglia(strings.TrimSuffix(n, filepath.Ext(n)), 60)
+		for _, x := range []string{".json", ".pcap", ".pcapng", ".cap"} { // in una cartella «2026-12-16 10.12.00 sede» il punto non è un'estensione
+			n = strings.TrimSuffix(n, x)
+		}
+		st.S.Titolo = taglia(strings.TrimSpace(reDataCartella.ReplaceAllString(n, "")), 60)
 	}
 	vista(st.S)
 	s.stato, s.dir, s.errore, s.porta, s.numero = st, "", "", "", s.numero+1
@@ -543,9 +611,9 @@ func (s *sessione) apri(b []byte, nome string) (err error) {
 
 // apriCattura passa da tcpdump, che legge anche pcapng.
 func apriCattura(b []byte) (*stato, error) {
-	td := trova("tcpdump")
-	if td == "" {
-		return nil, errors.New("tcpdump is missing: install it and try again")
+	td, err := lettore()
+	if err != nil {
+		return nil, err
 	}
 	f, err := os.CreateTemp("", "sonar-*.pcap")
 	if err != nil {
@@ -557,6 +625,9 @@ func apriCattura(b []byte) (*stato, error) {
 		return nil, err
 	}
 	c := exec.Command(td, "-r", f.Name(), "-n", "-w", "-")
+	if suWin {
+		c = exec.Command(filepath.Join(filepath.Dir(td), "tshark.exe"), "-r", f.Name(), "-n", "-F", "pcap", "-w", "-")
+	}
 	o, err := c.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -572,14 +643,21 @@ func apriCattura(b []byte) (*stato, error) {
 
 var reSalto = regexp.MustCompile(`^\s*(\d+)\s+(\d+\.\d+\.\d+\.\d+|\*)`)
 
+// tracert: tre tempi, poi l'indirizzo o un testo nella lingua del sistema.
+var reSaltoWin = regexp.MustCompile(`^\s*(\d+)\s+(?:(?:<?\d+ \S+|\*)\s+){3}(\d+\.\d+\.\d+\.\d+)?`)
+
 // percorso è ATTIVO: l'unica funzione che trasmette.
 func (s *sessione) percorso() error {
-	if trova("traceroute") == "" {
-		return errors.New("traceroute is missing: install it and try again")
+	nome, arg, re := "traceroute", []string{"-n", "-q", "1", "-w", "1", "-m", "10", "1.1.1.1"}, reSalto
+	if suWin {
+		nome, arg, re = "tracert", []string{"-d", "-h", "10", "-w", "1000", "1.1.1.1"}, reSaltoWin
+	}
+	if trova(nome) == "" {
+		return errors.New(nome + " is missing: install it and try again")
 	}
 	l := []salto{}
-	for _, r := range strings.Split(uscita(40, "traceroute", "-n", "-q", "1", "-w", "1", "-m", "10", "1.1.1.1"), "\n") {
-		m := reSalto.FindStringSubmatch(r)
+	for _, r := range strings.Split(uscita(45, nome, arg...), "\n") {
+		m := re.FindStringSubmatch(r)
 		if m == nil {
 			continue
 		}

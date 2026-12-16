@@ -4,9 +4,12 @@ package main
 // finirebbe nel tunnel e sul cavo non si vedrebbe nessuno. Qui si obbliga a uscire dalla scheda giusta.
 
 import (
+	"encoding/binary"
+	"maps"
 	"net"
 	"net/netip"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -92,3 +95,64 @@ func rubata(io, chi netip.Addr) bool {
 	defer c.Close()
 	return c.LocalAddr().(*net.UDPAddr).AddrPort().Addr().Unmap() != io
 }
+
+// istruzione del filtro BPF: stessa forma su Mac e su Linux.
+type istruzione struct {
+	cosa   uint16
+	si, no uint8
+	k      uint32
+}
+
+const bpfMezza, bpfIntera, bpfUguale, bpfEsci = 0x28, 0x20, 0x15, 0x06
+
+// soloARP: anche col tag ancora al suo posto.
+var soloARP = []istruzione{
+	{bpfMezza, 0, 0, 12}, {bpfUguale, 3, 0, 0x806}, {bpfUguale, 0, 3, 0x8100},
+	{bpfMezza, 0, 0, 16}, {bpfUguale, 0, 1, 0x806},
+	{bpfEsci, 0, 0, 128}, {bpfEsci, 0, 0, 0},
+}
+
+// perMe: solo ciò che è diretto a questa scheda, o a tutti.
+func perMe(m net.HardwareAddr) []istruzione {
+	return []istruzione{
+		{bpfIntera, 0, 0, 0}, {bpfUguale, 3, 0, 0xffffffff}, {bpfUguale, 0, 3, binary.BigEndian.Uint32(m)},
+		{bpfMezza, 0, 0, 4}, {bpfUguale, 0, 1, uint32(binary.BigEndian.Uint16(m[4:]))},
+		{bpfEsci, 0, 0, 1 << 16}, {bpfEsci, 0, 0, 0},
+	}
+}
+
+// arpDiretto manda le richieste ARP da sé, come arp-scan: funziona anche se una VPN si è presa la strada verso la rete.
+type arpDiretto struct {
+	c       *filo
+	io      netip.Addr
+	mu      sync.Mutex
+	sentiti map[string]string
+}
+
+func apriARP(scheda string, io netip.Addr) (*arpDiretto, error) {
+	a := &arpDiretto{io: io, sentiti: map[string]string{}}
+	var err error
+	a.c, err = apriCavo(scheda, soloARP, func(b []byte) {
+		if vlan, ip, m := risposteARP(b); ip != "" {
+			a.mu.Lock()
+			a.sentiti[chiaveARP(vlan, ip)] = m
+			a.mu.Unlock()
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func (a *arpDiretto) chiedi(vlan int, ip netip.Addr) error {
+	return a.c.manda(domandaARP(a.c.mac, a.io, ip, vlan))
+}
+
+func (a *arpDiretto) vicini() map[string]string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return maps.Clone(a.sentiti)
+}
+
+func (a *arpDiretto) chiudi() { a.c.chiudi() }
