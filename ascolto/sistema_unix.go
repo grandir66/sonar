@@ -16,3 +16,5 @@ func toccaCanale(f string) (chiudi func(), err error) {
 func porteWin() []porta                     { return nil }
 func gatewayWin(string) string              { return "" }
 func dispositivoWin(string) (string, error) { return "", nil }
+
+func guidWindows() string { return "" }

@@ -4,6 +4,11 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -13,20 +18,83 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
 
 // Invio di una sessione a un sito. Serve un codice di autorizzazione: contiene l'indirizzo del sito e il segreto, quindi qui dentro non c'è nessun sito
 // predefinito. Il codice sta solo in un file di questo computer, mai nelle sessioni, nelle esportazioni o nei messaggi.
+// Il codice da solo non basta: ogni richiesta è firmata con una chiave nata qui (firma.go), e il file è cifrato con l'identificativo della macchina,
+// quindi copiato altrove non si apre. Non difende da chi comanda già questo computer.
+
+// idMacchina: l'identificativo che il sistema dà a questo computer. Non esce mai da qui. Nelle prove si cambia.
+var idMacchina = func() string {
+	switch runtime.GOOS {
+	case "darwin":
+		b, _ := exec.Command("/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice").Output()
+		_, t, _ := strings.Cut(string(b), `"IOPlatformUUID" = "`)
+		t, _, _ = strings.Cut(t, `"`)
+		return t
+	case "windows":
+		return guidWindows()
+	}
+	for _, f := range []string{"/etc/machine-id", "/var/lib/dbus/machine-id"} {
+		if b, err := os.ReadFile(f); err == nil && len(strings.TrimSpace(string(b))) > 16 {
+			return strings.TrimSpace(string(b))
+		}
+	}
+	return ""
+}
 
 type autorizzazione struct {
 	Sito     string `json:"sito"`
 	Segreto  string `json:"segreto"`
 	Tecnico  string `json:"tecnico"`
 	Computer string `json:"computer"`
+	Seme     []byte `json:"seme"` // della chiave privata
 }
+
+// cifra: la chiave che chiude il file, ricavata da questa macchina.
+func cifra() (cipher.AEAD, error) {
+	m := idMacchina()
+	if m == "" {
+		return nil, errors.New("this computer has no readable identifier, so it cannot be authorised")
+	}
+	h := sha256.Sum256([]byte("sonar upload\n" + m))
+	b, err := aes.NewCipher(h[:])
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(b)
+}
+
+func (a autorizzazione) salva(f string) error {
+	g, err := cifra()
+	if err != nil {
+		return err
+	}
+	b, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	n := make([]byte, g.NonceSize())
+	rand.Read(n)
+	if b, err = json.Marshal(map[string][]byte{"chiuso": g.Seal(n, n, b, nil)}); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(f+".tmp", b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(f+".tmp", f)
+}
+
+func semeNuovo() []byte { b := make([]byte, ed25519.SeedSize); rand.Read(b); return b }
 
 // fileInvio: fra le impostazioni dell'utente. Nelle prove si cambia.
 var fileInvio = func() (string, error) {
@@ -61,8 +129,29 @@ func autorizzato() (a autorizzazione, ok bool, err error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return a, false, nil
 	}
-	if err != nil || json.Unmarshal(b, &a) != nil || a.Sito == "" {
+	var x struct{ Chiuso []byte }
+	if err != nil || json.Unmarshal(b, &x) != nil {
 		return a, false, errors.New("the saved upload code cannot be read: enter it again")
+	}
+	if x.Chiuso == nil { // salvato in chiaro dalla 0.16.0: si chiude adesso
+		if json.Unmarshal(b, &a) != nil || a.Sito == "" {
+			return autorizzazione{}, false, errors.New("the saved upload code cannot be read: enter it again")
+		}
+		a.Seme = semeNuovo()
+		if err := a.salva(f); err != nil {
+			return autorizzazione{}, false, err
+		}
+		return a, true, nil
+	}
+	g, err := cifra()
+	if err != nil {
+		return a, false, err
+	}
+	if len(x.Chiuso) > g.NonceSize() {
+		b, err = g.Open(nil, x.Chiuso[:g.NonceSize()], x.Chiuso[g.NonceSize():], nil)
+	}
+	if err != nil || json.Unmarshal(b, &a) != nil || a.Sito == "" || len(a.Seme) != ed25519.SeedSize {
+		return autorizzazione{}, false, errors.New("the saved upload code belongs to another computer: ask for a new one")
 	}
 	return a, true, nil
 }
@@ -85,6 +174,12 @@ func (a autorizzazione) domanda(metodo, via string, corpo []byte, attesa time.Du
 	}
 	r.Header.Set("Authorization", "Bearer "+a.Segreto)
 	r.Header.Set("User-Agent", "Sonar")
+	for k, v := range firmaRichiesta(ed25519.NewKeyFromSeed(a.Seme), metodo, via, corpo, time.Now()) {
+		r.Header.Set(k, v)
+	}
+	if n, err := os.Hostname(); err == nil {
+		r.Header.Set(testaNome, url.QueryEscape(taglia(n, 60)))
+	}
 	k := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	z, err := k.Do(r)
 	if err != nil {
@@ -95,14 +190,14 @@ func (a autorizzazione) domanda(metodo, via string, corpo []byte, attesa time.Du
 	if err != nil {
 		return fmt.Errorf("%s stopped answering: try again", a.host())
 	}
-	if z.StatusCode == 401 {
-		return errors.New("this computer is not authorised to upload: the code is wrong or was revoked")
-	}
 	if z.StatusCode == 403 { // il sito è chiuso a chi non passa dalla sua VPN
 		return fmt.Errorf("%s accepts uploads only through its VPN: connect the VPN and try again. The session is safe on this computer", a.host())
 	}
 	if z.StatusCode != 200 {
 		var e struct{ Errore string }
+		if z.StatusCode == 401 && json.Unmarshal(b, &e) != nil {
+			return errors.New("this computer is not authorised to upload")
+		}
 		if json.Unmarshal(b, &e) == nil && e.Errore != "" {
 			return fmt.Errorf("%s: %s", a.host(), taglia(e.Errore, 200))
 		}
@@ -135,22 +230,16 @@ func autorizza(t string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	a.Seme = semeNuovo()
+	if v, ok, _ := autorizzato(); ok && v.Segreto == a.Segreto {
+		a.Seme = v.Seme // lo stesso codice rimesso qui: il sito conosce già questa chiave
+	}
 	var chi struct{ Tecnico, Computer string }
 	if err := a.domanda("GET", "/chi", nil, 15*time.Second, &chi); err != nil {
 		return nil, err
 	}
 	a.Tecnico, a.Computer = taglia(chi.Tecnico, 60), taglia(chi.Computer, 60)
-	b, err := json.Marshal(a)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(f+".tmp", b, 0o600); err != nil {
-		return nil, err
-	}
-	if err := os.Rename(f+".tmp", f); err != nil {
+	if err := a.salva(f); err != nil {
 		return nil, err
 	}
 	return statoInvio()

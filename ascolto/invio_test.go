@@ -61,6 +61,32 @@ func TestAutorizza(t *testing.T) {
 	if i, err := os.Stat(f); err != nil || !suWin && i.Mode().Perm() != 0o600 {
 		t.Error(i, err)
 	}
+	// il file copiato su un altro computer non si apre, e non contiene il codice in chiaro
+	if b, _ := os.ReadFile(f); strings.Contains(string(b), "kkkk") {
+		t.Error("codice in chiaro sul disco")
+	}
+	vero := idMacchina
+	if vero() == "" {
+		t.Error("identificativo del computer non letto")
+	}
+	idMacchina = func() string { return "un altro computer" }
+	if _, ok, err := autorizzato(); ok || err == nil {
+		t.Error("il file copiato altrove funziona")
+	}
+	idMacchina = vero
+	prima2, _, _ := autorizzato()
+	autorizza(c) // rimesso lo stesso codice: stessa chiave, se no il sito lo rifiuterebbe
+	if dopo, _, _ := autorizzato(); string(dopo.Seme) != string(prima2.Seme) {
+		t.Error("chiave cambiata")
+	}
+	// il file in chiaro della 0.16.0 si chiude da solo
+	os.WriteFile(f, []byte(`{"sito":"https://x.example","segreto":"kkkkkkkk","tecnico":"Ann"}`), 0o600)
+	if a, ok, err := autorizzato(); !ok || err != nil || len(a.Seme) != 32 || a.Tecnico != "Ann" {
+		t.Error(ok, err)
+	}
+	if b, _ := os.ReadFile(f); strings.Contains(string(b), "kkkk") {
+		t.Error("rimasto in chiaro")
+	}
 	if _, err := autorizza(""); err != nil {
 		t.Error(err)
 	}

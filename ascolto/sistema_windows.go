@@ -77,3 +77,20 @@ func porteWin() []porta {
 	}
 	return out
 }
+
+// guidWindows: MachineGuid dal registro di sistema, nato con l'installazione di Windows.
+func guidWindows() string {
+	via, _ := syscall.UTF16PtrFromString(`SOFTWARE\Microsoft\Cryptography`)
+	nome, _ := syscall.UTF16PtrFromString("MachineGuid")
+	var k syscall.Handle
+	if syscall.RegOpenKeyEx(syscall.HKEY_LOCAL_MACHINE, via, 0, syscall.KEY_READ|syscall.KEY_WOW64_64KEY, &k) != nil {
+		return ""
+	}
+	defer syscall.RegCloseKey(k)
+	var b [128]uint16
+	n := uint32(len(b) * 2)
+	if syscall.RegQueryValueEx(k, nome, nil, nil, (*byte)(unsafe.Pointer(&b[0])), &n) != nil {
+		return ""
+	}
+	return syscall.UTF16ToString(b[:])
+}

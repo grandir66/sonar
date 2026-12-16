@@ -114,7 +114,8 @@ If your organisation runs its own archive, it can give you an authorisation code
 
 - Without a code there is no button and nothing can be sent.
 - You choose the customer, see what is sent and where, then confirm. Nothing is uploaded on its own.
-- The code is checked with the archive, then saved only on that computer, never in sessions or exports.
+- The code is checked with the archive, then tied to that computer: it does not work on any other one. It is never in sessions or exports.
+- Every upload is signed with a key that never leaves the computer.
 
 ### Export
 
