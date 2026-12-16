@@ -214,6 +214,7 @@ type dispositivo struct {
 	Offre    []offerta           `json:"offre,omitempty"`
 	Cercato  float64             `json:"cercato,omitempty"`
 	Porte    *esitoPorte         `json:"porte,omitempty"`
+	AFondo   *esitoAFondo        `json:"a_fondo,omitempty"`
 	Tabella  float64             `json:"tabella,omitempty"`
 	Attacco  *attacco            `json:"attacco,omitempty"`
 }
@@ -371,6 +372,7 @@ func vista(s *dati) *vistaRete {
 	a.collegamenti()
 	a.cosaOffrono()
 	a.porteAperte()
+	a.aFondo()
 	prot := a.protocolli()
 	a.descriviReti()
 
@@ -1061,6 +1063,13 @@ func (a *analisi) avvisi() []avviso {
 		for _, p := range d.Porte.Aperte {
 			if p.Nome == "Telnet" || p.Nome == "FTP" || p.Nome == "VNC" {
 				out = append(out, avviso{Testo: fmt.Sprintf("%s open on %s", p.Nome, d.chi()), Grave: p.Nome == "Telnet", Chiave: &d.ID})
+			}
+		}
+	}
+	for _, d := range a.disp {
+		if d.AFondo != nil {
+			for _, p := range d.AFondo.Problemi {
+				out = append(out, avviso{Testo: d.chi() + ": " + p.Testo, Grave: p.Grave, Chiave: &d.ID})
 			}
 		}
 	}

@@ -217,6 +217,12 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 			return nil, err
 		}
 		return nil, s.controllaPorte(x.Apparati, x.colTag)
+	case "/api/a-fondo":
+		var x domandaAFondo
+		if err := leggi(&x); err != nil {
+			return nil, err
+		}
+		return nil, s.aFondo(x)
 	case "/api/riconosci":
 		var x struct {
 			Apparati []string

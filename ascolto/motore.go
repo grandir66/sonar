@@ -138,6 +138,7 @@ type dati struct {
 	Gateway     []string                     `json:"gateway_locale,omitempty"`
 	Mio         string                       `json:"questo_computer,omitempty"` // indirizzo fisico di chi ascolta
 	Porte       *ordinata[*esitoPorte]       `json:"porte,omitempty"`           // VLAN|IP → porte aperte
+	AFondo      *ordinata[*esitoAFondo]      `json:"a_fondo,omitempty"`         // VLAN|IP → Deep scan
 	Controlli   []controllo                  `json:"controlli,omitempty"`
 	Switch      *ordinata[*switchLetto]      `json:"switch,omitempty"`
 }
@@ -154,6 +155,7 @@ func (s *dati) completa() {
 	metti(&s.NomiReti)
 	metti(&s.Coppie)
 	metti(&s.Porte)
+	metti(&s.AFondo)
 	metti(&s.Switch)
 	if s.Eventi == nil {
 		s.Eventi = []evento{}

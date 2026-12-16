@@ -33,7 +33,7 @@ chmod +x sonar-linux-amd64 && sudo ./sonar-linux-amd64
 
 Sonar prints a local address to open in the browser. The page is only reachable from the same computer.
 
-Optional: `nmap` for service versions in port scans, Chrome, Edge or Chromium for the PDF report.
+Optional: `nmap` for service versions and for the Deep scan, Chrome, Edge or Chromium for the PDF report.
 
 ## Quick start
 
@@ -91,6 +91,7 @@ A drawing of the ports: in use, slow, with errors, going to another switch. Clic
 | **Read switches** | Links, ports, errors, VLANs and which port each device is plugged into. From one switch it continues to the neighbours it announces, and adds the networks behind the routers. |
 | **Check port errors** | Reads the error counters of a switch twice and splits them by type (CRC, collisions, discards…): which are growing now, and the likely cause. |
 | **Scan ports** | Open ports, with service versions if `nmap` is installed. |
+| **Deep scan** | On up to 10 devices ticked in the list: computer name, domain, Windows version, databases, certificates, likely operating system, weak points, or all 65,535 ports. Needs `nmap`. |
 | **Find the Internet path** | The routers on the way to the Internet. |
 
 - *Read switches* and *Check port errors* need read-only SNMP v2c. The community is never saved.

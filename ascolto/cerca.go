@@ -631,7 +631,11 @@ func (s *sessione) controllaPorte(id []string, q colTag) error {
 		solo := len(l) == 1
 		var err error
 		if len(normali) > 0 {
-			e := func(ip string, p []portaAperta) { esito(conNormali, ip, p) }
+			con := conNormali
+			if _, n := porteDaProvare(solo); con == "nmap" && n > 0 {
+				con = fmt.Sprintf("nmap, %d ports", n) // il confronto fra due ascolti vale solo a parità di porte provate
+			}
+			e := func(ip string, p []portaAperta) { esito(con, ip, p) }
 			if conNormali == "nmap" {
 				err = conNmap(ctx, normali, solo, e)
 			} else {
@@ -685,12 +689,11 @@ func argomentiNmap(l []bersaglio, solo bool) []string {
 	arg := []string{"-n", "-Pn", "-sT", "-sV", "--version-light", "-T3", "--open",
 		// chi scarta le richieste farebbe rallentare nmap da solo, da 80 secondi a oltre 4 minuti
 		"--min-parallelism", "20", "--max-retries", "1", "--max-rtt-timeout", "500ms", "--host-timeout", "5m", "--max-hostgroup", "16", "-oX", "-"}
+	if elenco, _ := porteDaProvare(solo); elenco != "" {
+		arg = append(arg, "-p", elenco)
+	}
 	if !solo {
-		var p []string
-		for _, n := range porteProduzione() {
-			p = append(p, strconv.Itoa(n))
-		}
-		arg = append(arg, "--exclude-ports", strings.Join(p, ","))
+		arg = append(arg, "--exclude-ports", elencoNumeri(porteProduzione()))
 	}
 	for _, b := range l {
 		arg = append(arg, b.ip)
