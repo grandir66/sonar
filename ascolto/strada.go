@@ -15,8 +15,8 @@ import (
 	"time"
 )
 
-// errRifiuta: SNMP è acceso, ma alla community non risponde. Chi la sbaglia non riceve mai un errore, solo silenzio.
-var errRifiuta = errors.New("SNMP is on but the community was rejected")
+// errRifiuta: SNMP è acceso, ma alla community non risponde. Il perché non si sa: chi rifiuta tace, e non vuol dire per forza che sia sbagliata.
+var errRifiuta = errors.New("SNMP is on but did not answer this community")
 
 // saluto SNMPv3: ogni servizio che lo conosce risponde anche a chi non ha credenziali.
 var saluto, _ = hex.DecodeString("303a020103300f02024a69020300ffe30401040201030410300e0400020100020100040004000400301204000400a00c020237f00201000201003000")

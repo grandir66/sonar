@@ -386,7 +386,7 @@ func (s *sessione) leggiGliSwitch(indirizzi []string, com string) error {
 		}
 		slices.Sort(muti)
 		slices.Sort(rifiuti)
-		rif := fmt.Sprintf("SNMP is on but the community was rejected by %d of %d (%s): check the community, that it allows version 2c, and that the switch accepts this computer's address", len(rifiuti), len(l), elencoCorto(rifiuti))
+		rif := fmt.Sprintf("SNMP is on but %d of %d did not answer this community (%s). Possible reasons: version 2c is not allowed, this computer's address is not accepted, or the community is different there", len(rifiuti), len(l), elencoCorto(rifiuti))
 		if len(letti) == 0 && len(rifiuti) > 0 {
 			return errors.New(rif)
 		}

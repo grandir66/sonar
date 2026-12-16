@@ -66,8 +66,13 @@ func ber(tipo byte, pezzi ...[]byte) []byte {
 	return out
 }
 
+// berNumero: coi soli byte che servono. I MikroTik scartano in silenzio un numero scritto con zeri in più davanti.
 func berNumero(n uint32) []byte {
-	return ber(2, binary.BigEndian.AppendUint32([]byte{0}, n))
+	b := binary.BigEndian.AppendUint32([]byte{0}, n)
+	for len(b) > 1 && b[0] == 0 && b[1] < 128 {
+		b = b[1:]
+	}
+	return ber(2, b)
 }
 
 func berOID(oid string) []byte {

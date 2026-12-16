@@ -5,6 +5,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"os"
@@ -222,7 +223,7 @@ func TestComunitaSbagliata(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("non finisce")
 	}
-	if !strings.HasPrefix(s.att.Errore, "SNMP is on but the community was rejected by 1 of 1") {
+	if !strings.HasPrefix(s.att.Errore, "SNMP is on but 1 of 1 did not answer this community") {
 		t.Error(s.att.Errore)
 	}
 	b, _ := os.ReadFile(filepath.Join(s.dir, fileSessione))
@@ -313,4 +314,11 @@ func TestStessoRouterDaPiuIndirizzi(t *testing.T) {
 	l := senzaDoppi([]*switchLetto{leggiFinto(t, f, "10.0.1.254"), leggiFinto(t, f, "10.0.0.254"), leggiFinto(t, switchFinto("S", s2, 2), "10.0.0.3")})
 	uguale(t, len(l), 2)
 	uguale(t, l[0].IP+" "+strings.Join(l[0].Altri, ","), "10.0.0.254 10.0.1.254")
+}
+
+// I MikroTik scartano senza dirlo i numeri con zeri in più davanti: la community sembrava sbagliata e non lo era.
+func TestNumeriSenzaZeriInPiu(t *testing.T) {
+	for n, atteso := range map[uint32]string{0: "020100", 1: "020101", 127: "02017f", 128: "02020080", 256: "02020100", 1 << 31: "02050080000000"} {
+		uguale(t, hex.EncodeToString(berNumero(n)), atteso)
+	}
 }
