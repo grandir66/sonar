@@ -45,7 +45,7 @@ Optional: `nmap` for service versions in port scans, Chrome, Edge or Chromium fo
 ## What it does
 
 - **Listen**: passive, never transmits. On a normal port it hears announcements only; on a mirror port it also shows who talks to whom.
-- **Find devices**: ARP search on the network this computer is connected to.
+- **Find devices**: ARP search on the network this computer is connected to and, with the 802.1Q tag added to its packets, on the VLANs the switch port carries. On Linux tagged VLANs need `sudo setcap cap_net_raw+ep` on the program; on Mac, access to the capture devices (ChmodBPF, from Wireshark).
 - **Identify devices**: asks for name, model and services (mDNS, SSDP, NetBIOS, DNS, web page title). Never tries passwords.
 - **Read switches**: links between switches, ports, errors and which port each device is plugged into. From one switch it continues to the neighbours it announces, and adds the networks behind the routers. Needs read-only SNMP v2c. The community is never saved.
 - **Scan ports**: open ports, with versions if `nmap` is installed.

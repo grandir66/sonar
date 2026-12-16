@@ -161,11 +161,14 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 		}
 		return map[string]string{"file": f}, err
 	case "/api/cerca":
-		var x struct{ Porta, Titolo, Rete string }
+		var x struct {
+			Porta, Titolo string
+			Reti          []reteCerca
+		}
 		if err := leggi(&x); err != nil {
 			return nil, err
 		}
-		return nil, s.cercaApparati(x.Porta, x.Titolo, x.Rete)
+		return nil, s.cercaApparati(x.Porta, x.Titolo, x.Reti)
 	case "/api/controlla":
 		var x struct{ Apparati []string }
 		if err := leggi(&x); err != nil {
@@ -258,11 +261,7 @@ func gestore(s *sessione, gettone string) http.Handler {
 		case "/api/porte":
 			rispondiJSON(w, 200, map[string]any{"porte": porte(), "tipi": nomiTipi, "senza_password": senzaPassword(), "nmap": trova("nmap") != ""})
 		case "/api/rete":
-			if x, err := daCercare(r.URL.Query().Get("porta")); err != nil {
-				errore(w, 400, err.Error())
-			} else {
-				rispondiJSON(w, 200, x)
-			}
+			rispondiJSON(w, 200, s.daCercare(r.URL.Query().Get("porta")))
 		case "/api/salvati":
 			rispondiJSON(w, 200, map[string]any{"salvati": s.salvati()})
 		case "/api/stato":

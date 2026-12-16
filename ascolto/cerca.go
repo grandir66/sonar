@@ -152,22 +152,97 @@ func reteDi(p string) (netip.Addr, netip.Prefix, error) {
 
 func quantiIndirizzi(n netip.Prefix) int { return 1<<(32-n.Bits()) - 2 }
 
-type reteTrovata struct {
-	Rete      string `json:"rete"`
-	IO        string `json:"io"`
-	Indirizzi int    `json:"indirizzi"`
+// reteCerca: una rete da interrogare. Vlan 0 è la rete di questo computer, senza tag.
+type reteCerca struct {
+	Vlan    int    `json:"vlan"`
+	Rete    string `json:"rete"`
+	N       int    `json:"n"`       // apparati già noti
+	Sentita bool   `json:"sentita"` // su questa porta arrivano pacchetti con quel tag
+	prefix  netip.Prefix
 }
 
-// daCercare dice alla conferma che cosa verrebbe interrogato.
-func daCercare(p string) (*reteTrovata, error) {
-	io, n, err := reteDi(p)
-	if err != nil {
-		return nil, err
+type reteTrovata struct {
+	Rete string      `json:"rete"`
+	Nota string      `json:"nota"` // perché la rete di questo computer non si può cercare
+	Vlan []reteCerca `json:"vlan"`
+	Max  int         `json:"massimo"`
+}
+
+// daCercare dice alla conferma che cosa si può interrogare: la rete di questo computer e le VLAN della mappa.
+func (s *sessione) daCercare(p string) *reteTrovata {
+	q := &reteTrovata{Vlan: []reteCerca{}, Max: indirizziMax}
+	if _, n, err := reteDi(p); err != nil {
+		q.Nota = err.Error()
+	} else if x := quantiIndirizzi(n); x > indirizziMax {
+		q.Nota = fmt.Sprintf("network %s has %d addresses: too many, the maximum is %d", n, x, indirizziMax)
+	} else {
+		q.Rete = n.String()
 	}
-	if q := quantiIndirizzi(n); q > indirizziMax {
-		return nil, fmt.Errorf("network %s has %d addresses: too many, the maximum is %d", n, q, indirizziMax)
+	s.Lock()
+	st, stessa := s.stato, s.porta == p
+	s.Unlock()
+	if !stessa {
+		return q
 	}
-	return &reteTrovata{n.String(), io.String(), quantiIndirizzi(n)}, nil
+	st.Lock()
+	defer st.Unlock()
+	per := map[int][]reteCerca{}
+	for _, k := range st.S.Vlan.tutte() {
+		if v := intero(k); v > 0 && v < 4095 {
+			per[v] = nil
+		}
+	}
+	for _, r := range vista(st.S).Reti {
+		if r.Vlan > 0 && r.Vlan < 4095 && r.prefix.IsValid() && interno(r.prefix.Addr().String()) && r.prefix.Bits() < 31 && quantiIndirizzi(r.prefix) <= indirizziMax {
+			per[r.Vlan] = append(per[r.Vlan], reteCerca{Vlan: r.Vlan, Rete: r.prefix.String(), N: r.N})
+		}
+	}
+	for _, v := range slices.Sorted(maps.Keys(per)) {
+		l := per[v]
+		slices.SortStableFunc(l, func(a, b reteCerca) int { return b.N - a.N })
+		if len(l) == 0 {
+			l = []reteCerca{{Vlan: v}}
+		}
+		for i, r := range l { // la rete principale, e le altre solo se ci abita davvero qualcuno
+			if i == 0 || r.N >= 3 && i < 4 {
+				r.Sentita = st.S.Vlan.ha(strconv.Itoa(v))
+				q.Vlan = append(q.Vlan, r)
+			}
+		}
+	}
+	return q
+}
+
+// controllaReti: ciò che arriva dalla pagina si rilegge da capo.
+func controllaReti(l []reteCerca) (out []reteCerca, tot int, err error) {
+	for _, r := range l {
+		n, err := netip.ParsePrefix(strings.TrimSpace(r.Rete))
+		if err != nil || !n.Addr().Is4() || n.Bits() < 8 || n.Bits() > 30 {
+			return nil, 0, fmt.Errorf("VLAN %d: '%s' is not a network, write it like 192.168.10.0/24", r.Vlan, taglia(r.Rete, 40))
+		}
+		n = n.Masked()
+		if r.Vlan < 0 {
+			return nil, 0, fmt.Errorf("enter the VLAN number of %s", n)
+		}
+		if r.Vlan > 4094 {
+			return nil, 0, fmt.Errorf("VLAN %d does not exist: use a number from 1 to 4094", r.Vlan)
+		}
+		if r.Vlan != 0 && !interno(n.Addr().String()) {
+			return nil, 0, fmt.Errorf("%s is not an internal network", n)
+		}
+		if slices.ContainsFunc(out, func(x reteCerca) bool { return x.Vlan == r.Vlan && x.prefix.Overlaps(n) }) {
+			return nil, 0, fmt.Errorf("VLAN %d: %s is listed twice", r.Vlan, n)
+		}
+		out = append(out, reteCerca{Vlan: r.Vlan, Rete: n.String(), prefix: n})
+		tot += quantiIndirizzi(n)
+	}
+	if len(out) == 0 {
+		return nil, 0, errors.New("choose at least one network")
+	}
+	if tot > indirizziMax {
+		return nil, 0, fmt.Errorf("%d addresses are too many, the maximum is %d: choose fewer networks", tot, indirizziMax)
+	}
+	return
 }
 
 // stessoPosto: i risultati non si mescolano con un ascolto fatto altrove. Da chiamare col lucchetto della sessione.
@@ -187,13 +262,23 @@ func (s *sessione) stessoPosto(p string) error {
 	return nil
 }
 
-func (s *sessione) cercaApparati(p, titolo, rete string) error {
-	q, err := daCercare(p)
+func (s *sessione) cercaApparati(p, titolo string, reti []reteCerca) error {
+	l, tot, err := controllaReti(reti)
 	if err != nil {
 		return err
 	}
-	if q.Rete != rete {
-		return fmt.Errorf("the network has changed, it is now %s: try again", q.Rete)
+	var dove []string
+	for _, r := range l {
+		if r.Vlan == 0 {
+			if _, n, err := reteDi(p); err != nil {
+				return err
+			} else if n != r.prefix {
+				return fmt.Errorf("the network has changed, it is now %s: try again", n)
+			}
+			dove = append(dove, r.Rete)
+		} else {
+			dove = append(dove, fmt.Sprintf("VLAN %d %s", r.Vlan, r.Rete))
+		}
 	}
 	s.Lock()
 	defer s.Unlock()
@@ -210,56 +295,80 @@ func (s *sessione) cercaApparati(p, titolo, rete string) error {
 	s.stato.Lock()
 	s.stato.mio = macDi(p)
 	s.stato.Unlock()
-	s.comincia(controllo{Cosa: "Find devices", Dove: q.Rete, Con: "ARP", Quanti: q.Indirizzi}, func(ctx context.Context, a *attivita, st *stato) error {
-		return s.giroARP(ctx, a, st, p)
+	s.comincia(controllo{Cosa: "Find devices", Dove: elencoCorto(dove), Con: "ARP", Quanti: tot}, func(ctx context.Context, a *attivita, st *stato) error {
+		return s.giroARP(ctx, a, st, p, l)
 	})
 	return nil
 }
 
-// giroARP manda un pacchetto vuoto a ogni indirizzo: per recapitarlo il sistema deve chiedere «chi è?» (ARP).
-// Così non servono permessi. Poi si legge chi ha risposto.
-func (s *sessione) giroARP(ctx context.Context, a *attivita, st *stato, p string) error {
-	io, n, err := reteDi(p)
-	if err != nil {
-		return err
+// giroARP chiede «chi è?» (ARP) a ogni indirizzo. Sulla propria rete, senza permessi, lo fa fare al sistema mandando un pacchetto vuoto;
+// sulle VLAN col tag la richiesta la scriviamo noi, e il permesso serve.
+func (s *sessione) giroARP(ctx context.Context, a *attivita, st *stato, p string, reti []reteCerca) error {
+	nostra := slices.ContainsFunc(reti, func(r reteCerca) bool { return r.Vlan == 0 })
+	colTag := slices.ContainsFunc(reti, func(r reteCerca) bool { return r.Vlan != 0 })
+	io, _, errIo := reteDi(p)
+	if nostra && errIo != nil {
+		return errIo
 	}
-	pc, err := (&net.ListenConfig{Control: legaA(p)}).ListenPacket(ctx, "udp4", netip.AddrPortFrom(io, 0).String())
-	if err != nil {
-		return err
-	}
-	c := pc.(*net.UDPConn)
-	defer c.Close()
 	// mai fermi per sempre: se il sistema trattiene i pacchetti, si chiude e lo si dice
 	fine := time.Now().Add(time.Minute + time.Duration(a.Quanti)*40*time.Millisecond)
-	c.SetDeadline(fine)
-	trovati := map[string]bool{}
+	var vicini func() map[string]string
+	var chiedi func(int, netip.Addr) error
 	// meglio le nostre richieste sul cavo; senza il permesso si fa chiedere al sistema
-	vicini := func() map[string]string { return viciniARP(p) }
-	chiedi := func(x netip.Addr) error {
-		_, err := c.WriteToUDPAddrPort([]byte{0}, netip.AddrPortFrom(x, 9))
-		return err
-	}
-	if d, err := apriARP(p, io); err == nil {
-		defer d.chiudi()
-		vicini, chiedi = d.vicini, d.chiedi
-	} else if suMac {
-		x := n.Addr().Next()
-		if x == io {
-			x = x.Next()
-		}
-		if rubata(io, x) {
-			return errors.New("an active VPN is taking over the route to this network: turn it off and try again")
+	var errCavo error
+	if suMac || colTag {
+		var d *arpDiretto
+		if d, errCavo = apriARP(p, io); errCavo == nil {
+			defer d.chiudi()
+			vicini, chiedi = d.vicini, d.chiedi
+		} else if colTag {
+			return errCavo
 		}
 	}
+	if chiedi == nil {
+		if n := reti[0].prefix; suMac {
+			x := n.Addr().Next()
+			if x == io {
+				x = x.Next()
+			}
+			if rubata(io, x) {
+				return errors.New("an active VPN is taking over the route to this network: turn it off and try again")
+			}
+		}
+		pc, err := (&net.ListenConfig{Control: legaA(p)}).ListenPacket(ctx, "udp4", netip.AddrPortFrom(io, 0).String())
+		if err != nil {
+			return err
+		}
+		c := pc.(*net.UDPConn)
+		defer c.Close()
+		c.SetDeadline(fine)
+		vicini = func() map[string]string {
+			out := map[string]string{}
+			for ip, m := range viciniARP(p) {
+				out[chiaveARP(0, ip)] = m
+			}
+			return out
+		}
+		chiedi = func(_ int, x netip.Addr) error {
+			_, err := c.WriteToUDPAddrPort([]byte{0}, netip.AddrPortFrom(x, 9))
+			return err
+		}
+	}
+	trovati := map[string]bool{}
+	perVlan := map[int]int{}
 	fatti, partiti := 0, 0
+	var ultimo error
 	guarda := func() {
-		for ip, m := range vicini() {
+		for k, m := range vicini() {
+			v, ip := divisa(k)
+			vlan := intero(v)
 			x, err := netip.ParseAddr(ip)
-			if err != nil || !n.Contains(x) || x == io || trovati[ip] {
+			if err != nil || x == io && vlan == 0 || trovati[k] || !slices.ContainsFunc(reti, func(r reteCerca) bool { return r.Vlan == vlan && r.prefix.Contains(x) }) {
 				continue
 			}
-			trovati[ip] = true
-			st.trovato(x, m)
+			trovati[k] = true
+			perVlan[vlan]++
+			st.trovatoIn(vlan, x, m)
 			s.Lock()
 			s.giro++
 			s.Unlock()
@@ -267,30 +376,39 @@ func (s *sessione) giroARP(ctx context.Context, a *attivita, st *stato, p string
 		s.avanza(a, fatti, len(trovati))
 	}
 	for giro := range 2 {
-		x := n.Addr().Next()
-		for i := range a.Quanti {
-			if ctx.Err() != nil {
-				guarda()
-				return nil
-			}
-			if time.Now().After(fine) {
-				return errors.New("the search is not progressing: try again")
-			}
-			if x != io && !trovati[x.String()] {
-				if chiedi(x) == nil {
-					partiti++
+		i := 0
+		for _, r := range reti {
+			x := r.prefix.Addr().Next()
+			for range quantiIndirizzi(r.prefix) {
+				if ctx.Err() != nil {
+					guarda()
+					return nil
 				}
-				time.Sleep(8 * time.Millisecond)
+				if time.Now().After(fine) {
+					return errors.New("the search is not progressing: try again")
+				}
+				if (x != io || r.Vlan != 0) && !trovati[chiaveARP(r.Vlan, x.String())] {
+					if err := chiedi(r.Vlan, x); err == nil {
+						partiti++
+					} else {
+						ultimo = err
+					}
+					time.Sleep(8 * time.Millisecond)
+				}
+				i++
+				if giro == 0 {
+					fatti = i
+				}
+				if i%100 == 0 {
+					guarda()
+				}
+				x = x.Next()
 			}
-			if giro == 0 {
-				fatti = i + 1
-			}
-			if i%100 == 99 {
-				guarda()
-			}
-			x = x.Next()
 		}
 		if partiti == 0 {
+			if colTag && ultimo != nil {
+				return fmt.Errorf("this interface did not accept the packets: %w", ultimo)
+			}
 			if suMac {
 				return errors.New("macOS is blocking the search: open System Settings, Privacy & Security, Local Network, and turn on Sonar")
 			}
@@ -303,6 +421,17 @@ func (s *sessione) giroARP(ctx context.Context, a *attivita, st *stato, p string
 			}
 			guarda()
 		}
+	}
+	var mute []string
+	for _, r := range reti {
+		if v := strconv.Itoa(r.Vlan); r.Vlan != 0 && perVlan[r.Vlan] == 0 && !slices.Contains(mute, v) {
+			mute = append(mute, v)
+		}
+	}
+	if len(mute) > 0 {
+		s.Lock()
+		a.nota = "nobody replied on VLAN " + strings.Join(mute, ", ") + ": this switch port may not carry it tagged"
+		s.Unlock()
 	}
 	return nil
 }
@@ -345,7 +474,9 @@ func macPieno(m string) string {
 }
 
 // trovato registra chi ha risposto alla ricerca.
-func (s *stato) trovato(ip netip.Addr, m string) {
+func (s *stato) trovato(ip netip.Addr, m string) { s.trovatoIn(0, ip, m) }
+
+func (s *stato) trovatoIn(vlan int, ip netip.Addr, m string) {
 	b := bm6(m)
 	if b == nil || b[0]&1 != 0 {
 		return
@@ -354,11 +485,11 @@ func (s *stato) trovato(ip netip.Addr, m string) {
 	defer s.Unlock()
 	t := float64(time.Now().Unix())
 	s.segna(t)
-	r, nuovo := s.rec(0, m)
+	r, nuovo := s.rec(vlan, m)
 	r.Ultimo, r.Cercato = s.ora, t
 	s.addIP(r, ip.AsSlice(), "arp")
 	if nuovo {
-		s.evento("New device", "0|"+m)
+		s.evento("New device", strconv.Itoa(vlan)+"|"+m)
 	}
 }
 

@@ -43,11 +43,17 @@ func apriARP(scheda string, io netip.Addr) (*arpDiretto, error) {
 			break
 		}
 	}
+	if errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM) {
+		return nil, errors.New("sending tagged packets needs access to the network devices of this Mac (group access_bpf): install ChmodBPF, which comes with Wireshark, then reopen Sonar")
+	}
 	if err != nil {
 		return nil, err
 	}
 	solo := []syscall.BpfInsn{ // solo ARP
 		*syscall.BpfStmt(syscall.BPF_LD|syscall.BPF_H|syscall.BPF_ABS, 12),
+		*syscall.BpfJump(syscall.BPF_JMP|syscall.BPF_JEQ|syscall.BPF_K, 0x806, 3, 0),
+		*syscall.BpfJump(syscall.BPF_JMP|syscall.BPF_JEQ|syscall.BPF_K, 0x8100, 0, 3), // col tag della VLAN
+		*syscall.BpfStmt(syscall.BPF_LD|syscall.BPF_H|syscall.BPF_ABS, 16),
 		*syscall.BpfJump(syscall.BPF_JMP|syscall.BPF_JEQ|syscall.BPF_K, 0x806, 0, 1),
 		*syscall.BpfStmt(syscall.BPF_RET|syscall.BPF_K, 128),
 		*syscall.BpfStmt(syscall.BPF_RET|syscall.BPF_K, 0),
@@ -88,9 +94,9 @@ func (a *arpDiretto) leggi(b []byte) {
 			if h+c > len(d) {
 				break
 			}
-			if ip, m := risposteARP(d[h : h+c]); ip != "" {
+			if vlan, ip, m := risposteARP(d[h : h+c]); ip != "" {
 				a.mu.Lock()
-				a.sentiti[ip] = m
+				a.sentiti[chiaveARP(vlan, ip)] = m
 				a.mu.Unlock()
 			}
 			d = d[min(len(d), (h+c+3)&^3):]
@@ -98,8 +104,8 @@ func (a *arpDiretto) leggi(b []byte) {
 	}
 }
 
-func (a *arpDiretto) chiedi(ip netip.Addr) error {
-	_, err := syscall.Write(a.fd, domandaARP(a.mac, a.io, ip))
+func (a *arpDiretto) chiedi(vlan int, ip netip.Addr) error {
+	_, err := syscall.Write(a.fd, domandaARP(a.mac, a.io, ip, vlan))
 	return err
 }
 

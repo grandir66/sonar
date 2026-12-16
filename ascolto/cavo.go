@@ -6,6 +6,7 @@ package main
 import (
 	"net"
 	"net/netip"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -54,21 +55,33 @@ func chiama(ip string, attesa time.Duration) *net.Dialer {
 	return d
 }
 
-func domandaARP(mac net.HardwareAddr, io, chi netip.Addr) []byte {
+// domandaARP: con una VLAN il pacchetto parte col tag 802.1Q. Là non abbiamo un indirizzo, quindi si chiede a nome di nessuno (0.0.0.0,
+// RFC 5227): rispondono lo stesso e nessuno si segna un indirizzo falso.
+func domandaARP(mac net.HardwareAddr, io, chi netip.Addr, vlan int) []byte {
 	b := append([]byte{255, 255, 255, 255, 255, 255}, mac...)
+	lungo := 60
+	if vlan != 0 {
+		b = append(b, 0x81, 0, byte(vlan>>8)&15, byte(vlan))
+		io, lungo = netip.IPv4Unspecified(), 64
+	}
 	b = append(b, 8, 6, 0, 1, 8, 0, 6, 4, 0, 1)
 	b = append(append(b, mac...), io.AsSlice()...)
 	b = append(append(b, 0, 0, 0, 0, 0, 0), chi.AsSlice()...)
-	return append(b, make([]byte, 60-len(b))...)
+	return append(b, make([]byte, lungo-len(b))...)
 }
 
-// risposteARP: chi ha risposto, e con quale indirizzo fisico. Solo risposte, non domande di altri.
-func risposteARP(b []byte) (ip, mac string) {
-	if len(b) < 42 || u16(b, 12) != 0x806 || u16(b, 14) != 1 || u16(b, 16) != 0x800 || u16(b, 20) != 2 {
-		return "", ""
+// risposteARP: chi ha risposto, in quale VLAN e con quale indirizzo fisico. Solo risposte, non domande di altri.
+func risposteARP(b []byte) (vlan int, ip, mac string) {
+	if len(b) >= 18 && u16(b, 12) == 0x8100 {
+		vlan, b = u16(b, 14)&4095, b[4:]
 	}
-	return ip4(b[28:32]), testoMac(b[22:28])
+	if len(b) < 42 || u16(b, 12) != 0x806 || u16(b, 14) != 1 || u16(b, 16) != 0x800 || u16(b, 20) != 2 {
+		return 0, "", ""
+	}
+	return vlan, ip4(b[28:32]), testoMac(b[22:28])
 }
+
+func chiaveARP(vlan int, ip string) string { return strconv.Itoa(vlan) + "|" + ip }
 
 // rubata: il sistema manda altrove (una VPN) ciò che è diretto alla rete di questa scheda.
 func rubata(io, chi netip.Addr) bool {

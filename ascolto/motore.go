@@ -647,6 +647,9 @@ func (s *stato) annuncio(p []byte) {
 		return
 	}
 	m := s.nomeMac(src)
+	if v != 0 && et == 0x0806 && s.zitto > 0 && m == s.mio {
+		return // le nostre domande nelle VLAN: là questo computer non c'è
+	}
 	r := s.arrivo(v, m)
 	d := p[min(o, len(p)):]
 	switch {
