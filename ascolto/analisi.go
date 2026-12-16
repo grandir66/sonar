@@ -244,6 +244,9 @@ type rete struct {
 	Tipi    *ordinata[int] `json:"tipi"`
 	Nome    string         `json:"nome"`
 	Ipotesi string         `json:"ipotesi"`
+	Vera    bool           `json:"vera"`              // la maschera l'ha detta un DHCP o un router: altrimenti si suppone /24
+	Doppi   []string       `json:"doppi,omitempty"`   // indirizzi usati da più apparati
+	Cercati map[string]int `json:"cercati,omitempty"` // cercati e mai sentiti → da quanti
 	prefix  netip.Prefix
 }
 
@@ -377,6 +380,7 @@ func vista(s *dati) *vistaRete {
 		v.Ora = *s.Fine
 	}
 	v.Switch, v.Cavi = a.cablaggio()
+	a.occupazione()
 	v.Avvisi = append(a.avvisi(), a.avvisiSwitch(v.Switch, v.Cavi)...)
 	for _, k := range a.reti.chiavi {
 		v.Reti = append(v.Reti, a.reti.m[k])
@@ -937,6 +941,48 @@ func (a *analisi) router(rout *ordinata[[]*dispositivo]) []router {
 	return l
 }
 
+// padroni: chi usa davvero un indirizzo. Un router che risponde per altri e un indirizzo condiviso fra due router non contano.
+func (a *analisi) padroni(q string) (l []string) {
+	for _, k := range a.chi.m[q] {
+		if !a.molti[k] && !strings.Contains(k, "00:00:5e:00:01") {
+			l = append(l, k)
+		}
+	}
+	return
+}
+
+// occupazione dà a ogni rete ciò che serve alla griglia degli indirizzi e che negli apparati non c'è.
+func (a *analisi) occupazione() {
+	visti := map[string]bool{}
+	for _, d := range a.disp {
+		for _, ip := range d.IP {
+			visti[strconv.Itoa(d.Vlan)+"|"+ip] = true
+		}
+	}
+	for _, id := range a.reti.chiavi {
+		e := a.reti.m[id]
+		v := strconv.Itoa(e.Vlan)
+		e.Vera = slices.Contains(a.vere, annunciata{v, e.prefix})
+		for _, q := range a.chi.chiavi {
+			if w, ip := divisa(q); w == v && len(a.padroni(q)) > 1 && e.prefix.Contains(netip.MustParseAddr(ip)) {
+				e.Doppi = append(e.Doppi, ip)
+			}
+		}
+		for _, q := range a.S.Cercati.chiavi {
+			// uno solo che cerca può essere un programma che prova tutta la rete
+			w, ip := divisa(q)
+			if n := len(a.S.Cercati.m[q].Da); w == v && n > 1 && !visti[q] {
+				if x, err := netip.ParseAddr(ip); err == nil && e.prefix.Contains(x) {
+					if e.Cercati == nil {
+						e.Cercati = map[string]int{}
+					}
+					e.Cercati[ip] = n
+				}
+			}
+		}
+	}
+}
+
 func (a *analisi) avvisi() []avviso {
 	out := []avviso{}
 	// lo stesso indirizzo su più apparati
@@ -946,11 +992,9 @@ func (a *analisi) avvisi() []avviso {
 		_, ip := divisa(q)
 		var l []string
 		var t []*vistoIP
-		for _, k := range a.chi.m[q] {
-			if !a.molti[k] && !strings.Contains(k, "00:00:5e:00:01") {
-				l = append(l, k)
-				t = append(t, a.mm.m[k].IP.m[ip])
-			}
+		for _, k := range a.padroni(q) {
+			l = append(l, k)
+			t = append(t, a.mm.m[k].IP.m[ip])
 		}
 		if len(l) < 2 {
 			continue

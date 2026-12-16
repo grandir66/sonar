@@ -414,3 +414,14 @@ func TestTracert(t *testing.T) {
 		}
 	}
 }
+
+// Per la griglia: un indirizzo con due padroni, uno cercato da due apparati e mai sentito, uno cercato da uno solo (può essere una scansione).
+func TestOccupazioneDellaRete(t *testing.T) {
+	_, v := prova(t, arp(mP, "10.0.0.5", "10.0.0.77", 0), arp(mQ, "10.0.0.6", "10.0.0.77", 0), arp(mQ, "10.0.0.6", "10.0.0.88", 0),
+		arp("02:00:00:00:00:0a", "10.0.0.9", "10.0.0.5", 0), arp("02:00:00:00:00:0b", "10.0.0.9", "10.0.0.5", 0))
+	uguale(t, len(v.Reti), 1)
+	r := v.Reti[0]
+	uguale(t, r.Doppi, []string{"10.0.0.9"})
+	uguale(t, r.Cercati, map[string]int{"10.0.0.77": 2})
+	uguale(t, r.Vera, false)
+}

@@ -52,6 +52,7 @@ Optional: `nmap` for service versions in port scans, Chrome, Edge or Chromium fo
 - **Identify devices**: asks for name, model and services (mDNS, SSDP, NetBIOS, DNS, web page title). Never tries passwords. Like port scans, it can work inside tagged VLANs, with an address from DHCP or one you type.
 - **Read switches**: links between switches, ports, errors and which port each device is plugged into. From one switch it continues to the neighbours it announces, and adds the networks behind the routers. Needs read-only SNMP v2c. The community is never saved.
 - **Check port errors**: reads the error counters of a switch twice and splits them by type (CRC, collisions, discards…): which ones are growing now, and the likely cause. Needs read-only SNMP v2c.
+- **Address grid**: click a network to see every address as a cell: seen, gateway, asked for but never heard, used by several devices, not seen.
 - **Scan ports**: open ports, with versions if `nmap` is installed.
 - **Sessions**: every session is saved. Reopen it later, continue its scans or pass its `session.json` to a colleague.
 - **Compare**: what is new, missing or changed since an earlier session.
