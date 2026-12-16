@@ -2,6 +2,24 @@
 
 Passive network listening with a live map, for Mac and Linux. Sonar listens to the announcements every device makes and draws networks, VLANs, routers and devices as it finds them. It also runs a few active scans, only when you ask.
 
+![Map of the networks, with their gateways and device types](docs/networks.png)
+
+## Screenshots
+
+The network in these pictures is invented: names, addresses and devices are not real.
+
+**Devices**: every device with its protocols. Select one to see who it talks to, its open ports and the switch port it is plugged into.
+
+![Devices view with a NAS selected and its links to the cameras](docs/devices.png)
+
+**Switches and links**: how switches are connected and what is plugged into each port.
+
+![Switches view with the port table of one switch](docs/switches.png)
+
+**Protocols**: what is spoken on the network, what it is for and which services are unencrypted.
+
+![Protocols view](docs/protocols.png)
+
 ## Download
 
 Get the latest files from [Releases](https://github.com/grandir66/sonar/releases/latest).
