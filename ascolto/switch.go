@@ -51,20 +51,22 @@ type vistoSwitch struct {
 }
 
 type vicinoSwitch struct {
-	qui     string // la porta a cui siamo attaccati noi, se l'annuncio arriva dal nostro cavo
-	Porta   int    `json:"porta"`
-	PortaN  string `json:"porta_nome,omitempty"` // quando il numero non si traduce in una porta
-	Nome    string `json:"nome"`
-	LoroP   string `json:"loro_porta"`
-	LoroD   string `json:"loro_descr,omitempty"`
-	Mac     string `json:"mac,omitempty"`
-	IP      string `json:"ip,omitempty"`
-	Modello string `json:"modello,omitempty"`
-	Ponte   bool   `json:"ponte,omitempty"` // dice di essere uno switch o un router
-	Da      string `json:"da"`
+	qui     string    // la porta a cui siamo attaccati noi, se l'annuncio arriva dal nostro cavo
+	Porta   int       `json:"porta"`
+	PortaN  string    `json:"porta_nome,omitempty"` // quando il numero non si traduce in una porta
+	Nome    string    `json:"nome"`
+	LoroP   string    `json:"loro_porta"`
+	LoroD   string    `json:"loro_descr,omitempty"`
+	Mac     string    `json:"mac,omitempty"`
+	IP      string    `json:"ip,omitempty"`
+	Modello string    `json:"modello,omitempty"`
+	Ponte   bool      `json:"ponte,omitempty"` // dice di essere uno switch o un router
+	Da      string    `json:"da"`
+	Med     *prodotto `json:"med,omitempty"` // la sua etichetta, se la dice
 }
 
 type switchLetto struct {
+	Prodotto   *prodotto      `json:"prodotto,omitempty"`
 	qui        string         // la sua porta a cui siamo attaccati noi, se lo si sente annunciarsi sul nostro cavo
 	Ora        float64        `json:"ora"`
 	IP         string         `json:"ip"`
@@ -158,6 +160,7 @@ func leggiSwitch(ctx context.Context, indirizzo, com string) (*switchLetto, erro
 	x.vicini(per, ponte)
 	if err == nil {
 		x.dettagliPorte(ctx, s, ponte, prima)
+		x.Prodotto = leggiProdotto(ctx, s, x.Modello)
 	}
 	return x, err
 }
@@ -258,6 +261,7 @@ func (x *switchLetto) vicini(per func(string) map[string]voce, ponte map[string]
 	telaioT, telaio, portaT, portaR := per(rem+"4"), per(rem+"5"), per(rem+"6"), per(rem+"7")
 	portaD, nome, descr, cap := per(rem+"8"), per(rem+"9"), per(rem+"10"), per(rem+"12")
 	locN, locD := per(oLLDP+"3.7.1.3"), per(oLLDP+"3.7.1.4")
+	med := leggiMed(per)
 	ip := map[string]string{}
 	for k := range per(oLLDP + "4.2.1.3") {
 		if p := strings.Split(k, "."); len(p) == 9 && p[3] == "1" && p[4] == "4" {
@@ -269,7 +273,7 @@ func (x *switchLetto) vicini(per func(string) map[string]voce, ponte map[string]
 		if len(p) != 3 {
 			continue
 		}
-		v := vicinoSwitch{Nome: nome[k].testo(), LoroD: portaD[k].testo(), Modello: descr[k].testo(), IP: ip[k], Da: "LLDP"}
+		v := vicinoSwitch{Nome: nome[k].testo(), LoroD: portaD[k].testo(), Modello: descr[k].testo(), IP: ip[k], Da: "LLDP", Med: med[k]}
 		if telaioT[k].numero() == 4 {
 			v.Mac = t.mac()
 		}
@@ -472,6 +476,9 @@ func (s *stato) aggiungiSwitch(letti []*switchLetto) {
 		}
 		if v := s.S.Switch.di(x.IP); v != nil && len(x.Trovati) == 0 {
 			x.Trovati = v.Trovati
+		}
+		if v := s.S.Switch.di(x.IP); v != nil && x.Prodotto == nil {
+			x.Prodotto = v.Prodotto
 		}
 		s.S.Switch.metti(x.IP, x)
 		for _, v := range x.Visti {

@@ -316,6 +316,27 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 			return nil, err
 		}
 		return s.invia(x.Cliente, x.Sede)
+	case "/api/prodotti":
+		var x struct {
+			Apparati []string
+			Comunita string
+			Senza    bool
+		}
+		if err := leggi(&x); err != nil {
+			return nil, err
+		}
+		return nil, s.leggiProdotti(x.Apparati, x.Comunita, x.Senza)
+	case "/api/prodotto":
+		var x struct {
+			Mac string
+			prodotto
+		}
+		if err := leggi(&x); err != nil {
+			return nil, err
+		}
+		return nil, s.prodottoMio(x.Mac, x.prodotto)
+	case "/api/prodotti-excel":
+		return s.excelProdotti()
 	case "/api/cablaggio":
 		return s.cablaggio()
 	case "/api/confronta":

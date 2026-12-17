@@ -76,6 +76,12 @@ Click a network to see every address as a cell: seen, gateway, asked for but nev
 
 ![Address grid of a network](docs/addresses.png)
 
+### Inventory
+
+One row for each real device: manufacturer, model, serial number, firmware, and how Sonar knows it. Modules and stacked switches are listed under their switch. **Inventory for Excel** adds columns to complete with location, asset tag and warranty. You can correct any value by hand.
+
+![Inventory with manufacturer, model, serial number and firmware](docs/inventory.png)
+
 ### Switch ports and cabling
 
 The **Ports** view shows one switch at a time: a drawing of its ports, then for each one what is plugged in, state, speed, VLANs, PoE, and how Sonar knows it. Filters find ports free for 30 days, with several devices, not identified or to check. Click a port to see every address heard there. How much is shown depends on what the switch provides. **Cabling table for Excel** creates a table to complete with patch panel, outlet and room.
@@ -90,6 +96,7 @@ The **Ports** view shows one switch at a time: a drawing of its ports, then for 
 | **Identify devices** | Asks for name, model and services (mDNS, SSDP, NetBIOS, DNS, web page title). Never tries passwords. |
 | **Read switches** | Links, ports, errors, VLANs and which port each device is plugged into. From one switch it continues to the neighbours it announces, and adds the networks behind the routers. |
 | **Find the port** | For switches that do not say on which port they see each device: sends two short bursts of packets to a device and watches which port counter grows. It works for devices in the same network as this computer, with any brand that provides the standard counters. New, still little tested. |
+| **Read product data** | Manufacturer, model, serial number and firmware, with read-only SNMP and with what devices tell without a password: printers (IPP), UPnP, server management (iLO, iDRAC), cameras that allow it (ONVIF). Not every device gives a serial number. New, still little tested. |
 | **Check port errors** | Reads the error counters of a switch twice and splits them by type (CRC, collisions, discards…): which are growing now, and the likely cause. |
 | **Scan ports** | Open ports, with service versions if `nmap` is installed. |
 | **Deep scan** | On up to 10 devices ticked in the list: computer name, domain, Windows version, databases, certificates, likely operating system, weak points, or all 65,535 ports. Needs `nmap`. |
@@ -98,7 +105,7 @@ The **Ports** view shows one switch at a time: a drawing of its ports, then for 
 | **Read Active Directory** | From a domain controller, with a normal user of the domain: who controls the domain and through which groups, unused users and computers, about 60 security checks with what to do, groups, controllers, password rules, policies, trusts, sites and DNS zones. Passwords are never read. Optionally, with a domain administrator, it also checks inside every controller: updates, LDAP and SMB signing, NTLMv1, WDigest, print service, audit, passwords left in the policies. |
 | **Find the Internet path** | The routers on the way to the Internet. |
 
-- *Read switches*, *Find the port* and *Check port errors* need read-only SNMP v2c. The community is never saved.
+- *Read switches*, *Find the port*, *Check port errors* and the SNMP part of *Read product data* need read-only SNMP v2c. The community is never saved.
 - *Find*, *Identify* and *Scan ports* also work inside tagged VLANs. The last two use an address from DHCP or one you type.
 - Right-click a switch to continue the scan from there, with another community if needed.
 - Tagged VLANs need `sudo setcap cap_net_raw+ep` on the program on Linux, and access to the capture devices on Mac (ChmodBPF, from Wireshark).
@@ -132,6 +139,7 @@ If your organisation runs its own archive, it can give you an authorisation code
 | `inventory.csv`, `connections.csv` | Devices, and who talks to whom |
 | `switch-ports.csv`, `port-errors.csv` | If the switches were read |
 | `comparison.csv` | If two sessions were compared |
+| `products.csv`, `inventory ….xlsx` | The inventory; the Excel file comes from the button in the Inventory view |
 | `cabling ….xlsx` | From the cabling button, in the Ports view |
 
 ## Limits

@@ -61,7 +61,7 @@ func perIndirizzo(a, b *dispositivo) int {
 }
 
 func csvInventario(v *vistaRete) []byte {
-	out := [][]string{{"VLAN", "IP", "MAC", "Name", "Type", "Evidence", "Vendor", "Roles", "Offers", "Details", "Protocols", "First seen", "Last seen", "Found by", "Open ports", "Switch", "Switch port", "Model", "Operating system", "Domain", "Problems found"}}
+	out := [][]string{{"VLAN", "IP", "MAC", "Name", "Type", "Evidence", "Vendor", "Roles", "Offers", "Details", "Protocols", "First seen", "Last seen", "Found by", "Open ports", "Switch", "Switch port", "Model", "Operating system", "Domain", "Problems found", "Manufacturer", "Product model", "Serial", "Firmware"}}
 	l := slices.Clone(v.Dispositivi)
 	slices.SortStableFunc(l, func(a, b *dispositivo) int { return cmp.Or(a.Vlan-b.Vlan, perIndirizzo(a, b)) })
 	for _, d := range l {
@@ -76,9 +76,10 @@ func csvInventario(v *vistaRete) []byte {
 			off = d.Annuncia
 		}
 		const f = "02/01/2006 15:04:05"
+		pr := cmp.Or(d.Prodotto, &prodotto{})
 		out = append(out, []string{elencoVlan([]int{d.Vlan}), strings.Join(d.IP, " "), d.Mac, d.Nome, d.Tipo, d.TipoDa, d.Prod, strings.Join(d.Ruoli, ", "),
 			strings.Join(off, ", "), strings.Join(det, " | "), strings.Join(d.Proto, ", "), quando(d.Primo, f), quando(d.Ultimo, f), d.comeTrovato(), d.elencoPorte(), d.dove(0), d.dove(1), strings.Join(d.Info.di("modello"), ", "),
-			cmp.Or(d.datoAFondo("Operating system"), d.sistemaPx(), d.sistemaAD()), d.datoAFondo("Domain"), d.AFondo.elencoProblemi()})
+			cmp.Or(d.datoAFondo("Operating system"), d.sistemaPx(), d.sistemaAD()), d.datoAFondo("Domain"), d.AFondo.elencoProblemi(), pr.Marca, pr.Modello, pr.Seriale, pr.Firmware})
 	}
 	return tabellaCSV(out)
 }
@@ -493,7 +494,7 @@ func (s *sessione) esporta(x disegni) (map[string]any, error) {
 	}
 	file := map[string][]byte{
 		"map.png": png[0], "map.svg": []byte(x.Svg), "device-map.png": png[1], "device-map.svg": []byte(x.Svg2),
-		"connections.csv": csvLegami(v), "inventory.csv": csvInventario(v), "report.html": []byte(report(v, x.Svg, x.Pagine[:min(len(x.Pagine), 200)])),
+		"connections.csv": csvLegami(v), "inventory.csv": csvInventario(v), "products.csv": tabellaCSV(righeProdotti(v.Inventario)), "report.html": []byte(report(v, x.Svg, x.Pagine[:min(len(x.Pagine), 200)])),
 	}
 	if len(v.Switch) > 0 {
 		r := [][]string{titoliPorte}

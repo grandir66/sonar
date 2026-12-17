@@ -109,8 +109,9 @@ func righeCablaggio(x switchVisto, per map[string]*dispositivo) (r [][]string) {
 }
 
 type foglio struct {
-	nome  string
-	righe [][]string // la prima è l'intestazione
+	nome   string
+	righe  [][]string // la prima è l'intestazione
+	larghe []int
 }
 
 var largheCablaggio = []int{16, 24, 18, 9, 8, 34, 16, 19, 14, 14, 9, 16, 20, 30}
@@ -160,7 +161,7 @@ func excel(l []foglio) ([]byte, error) {
 		fmt.Fprintf(&legami, `<Relationship Id="rId%d" Type="%s/worksheet" Target="worksheets/sheet%d.xml"/>`, n, rel, n)
 		var s strings.Builder
 		s.WriteString(`<worksheet ` + ns + `><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>`)
-		for c, w := range largheCablaggio {
+		for c, w := range f.larghe {
 			fmt.Fprintf(&s, `<col min="%d" max="%d" width="%d" customWidth="1"/>`, c+1, c+1, w)
 		}
 		s.WriteString(`</cols><sheetData>`)
@@ -171,7 +172,7 @@ func excel(l []foglio) ([]byte, error) {
 			}
 			fmt.Fprintf(&s, `<row r="%d">`, r+1)
 			for c, t := range riga {
-				if _, err := strconv.Atoi(t); err == nil && r > 0 && (titoliCablaggio[c] == "Mbit/s" || titoliCablaggio[c] == "VLAN") {
+				if _, err := strconv.Atoi(t); err == nil && r > 0 && (f.righe[0][c] == "Mbit/s" || f.righe[0][c] == "VLAN") {
 					fmt.Fprintf(&s, `<c r="%c%d" s="%d"><v>%s</v></c>`, 'A'+c, r+1, stile, t)
 				} else if t == "" {
 					fmt.Fprintf(&s, `<c r="%c%d" s="%d"/>`, 'A'+c, r+1, stile)
@@ -181,7 +182,7 @@ func excel(l []foglio) ([]byte, error) {
 			}
 			s.WriteString(`</row>`)
 		}
-		fmt.Fprintf(&s, `</sheetData><autoFilter ref="A1:%c%d"/><pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/></worksheet>`, 'A'+len(titoliCablaggio)-1, max(1, len(f.righe)))
+		fmt.Fprintf(&s, `</sheetData><autoFilter ref="A1:%c%d"/><pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/></worksheet>`, 'A'+len(f.righe[0])-1, max(1, len(f.righe)))
 		err = errors.Join(err, metti(fmt.Sprintf("xl/worksheets/sheet%d.xml", n), s.String()))
 	}
 	bordo := `<left style="thin"><color rgb="FFC3D0DB"/></left><right style="thin"><color rgb="FFC3D0DB"/></right><top style="thin"><color rgb="FFC3D0DB"/></top><bottom style="thin"><color rgb="FFC3D0DB"/></bottom><diagonal/>`
@@ -205,7 +206,7 @@ func (s *sessione) cablaggio() (map[string]string, error) {
 	var l []foglio
 	for _, x := range v.Switch {
 		if !x.Annunciato {
-			l = append(l, foglio{cmp.Or(x.Nome, x.IP), append([][]string{titoliCablaggio}, righeCablaggio(x, perID(v))...)})
+			l = append(l, foglio{cmp.Or(x.Nome, x.IP), append([][]string{titoliCablaggio}, righeCablaggio(x, perID(v))...), largheCablaggio})
 		}
 	}
 	if len(l) == 0 {

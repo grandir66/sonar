@@ -116,33 +116,34 @@ func (s *dati) chiamata() string {
 // dati è ciò che si salva nel file della sessione.
 type dati struct {
 	etichetta
-	Versione    int                          `json:"versione_file"`
-	Titolo      string                       `json:"titolo"`
-	Inizio      *float64                     `json:"inizio"`
-	Fine        *float64                     `json:"fine"`
-	Mac         *ordinata[*record]           `json:"mac"`
-	Cercati     *ordinata[*cercato]          `json:"cercati"`
-	Vlan        *ordinata[int]               `json:"vlan"`
-	Eventi      []evento                     `json:"eventi"`
-	Vicini      *ordinata[*ordinata[string]] `json:"vicini"`
-	Stp         *ordinata[*alberoSTP]        `json:"stp"`
-	Correzioni  *ordinata[correzione]        `json:"correzioni"`
-	NomiReti    *ordinata[string]            `json:"nomi_reti"`
-	Percorso    []salto                      `json:"percorso"`
-	Illeggibili int                          `json:"illeggibili"`
-	Pacchetti   int                          `json:"pacchetti"`
-	Coppie      *ordinata[*coppia]           `json:"coppie"`
-	CoppiePerse int                          `json:"coppie_perse"`
-	Persi       int                          `json:"persi"`
-	Tutto       bool                         `json:"tutto"`
-	Gateway     []string                     `json:"gateway_locale,omitempty"`
-	Mio         string                       `json:"questo_computer,omitempty"` // indirizzo fisico di chi ascolta
-	Porte       *ordinata[*esitoPorte]       `json:"porte,omitempty"`           // VLAN|IP → porte aperte
-	AFondo      *ordinata[*esitoAFondo]      `json:"a_fondo,omitempty"`         // VLAN|IP → Deep scan
-	Proxmox     *ordinata[*proxmoxLetto]     `json:"proxmox,omitempty"`         // primo nodo|nome → ultima lettura
-	Dominio     *ordinata[*dominioLetto]     `json:"dominio,omitempty"`         // nome del dominio → ultima lettura
-	Controlli   []controllo                  `json:"controlli,omitempty"`
-	Switch      *ordinata[*switchLetto]      `json:"switch,omitempty"`
+	Versione    int                             `json:"versione_file"`
+	Titolo      string                          `json:"titolo"`
+	Inizio      *float64                        `json:"inizio"`
+	Fine        *float64                        `json:"fine"`
+	Mac         *ordinata[*record]              `json:"mac"`
+	Cercati     *ordinata[*cercato]             `json:"cercati"`
+	Vlan        *ordinata[int]                  `json:"vlan"`
+	Eventi      []evento                        `json:"eventi"`
+	Vicini      *ordinata[*ordinata[string]]    `json:"vicini"`
+	Stp         *ordinata[*alberoSTP]           `json:"stp"`
+	Correzioni  *ordinata[correzione]           `json:"correzioni"`
+	Prodotti    *ordinata[map[string]*prodotto] `json:"prodotti,omitempty"` // MAC → da dove viene → etichetta
+	NomiReti    *ordinata[string]               `json:"nomi_reti"`
+	Percorso    []salto                         `json:"percorso"`
+	Illeggibili int                             `json:"illeggibili"`
+	Pacchetti   int                             `json:"pacchetti"`
+	Coppie      *ordinata[*coppia]              `json:"coppie"`
+	CoppiePerse int                             `json:"coppie_perse"`
+	Persi       int                             `json:"persi"`
+	Tutto       bool                            `json:"tutto"`
+	Gateway     []string                        `json:"gateway_locale,omitempty"`
+	Mio         string                          `json:"questo_computer,omitempty"` // indirizzo fisico di chi ascolta
+	Porte       *ordinata[*esitoPorte]          `json:"porte,omitempty"`           // VLAN|IP → porte aperte
+	AFondo      *ordinata[*esitoAFondo]         `json:"a_fondo,omitempty"`         // VLAN|IP → Deep scan
+	Proxmox     *ordinata[*proxmoxLetto]        `json:"proxmox,omitempty"`         // primo nodo|nome → ultima lettura
+	Dominio     *ordinata[*dominioLetto]        `json:"dominio,omitempty"`         // nome del dominio → ultima lettura
+	Controlli   []controllo                     `json:"controlli,omitempty"`
+	Switch      *ordinata[*switchLetto]         `json:"switch,omitempty"`
 }
 
 // completa mette al loro posto le parti che un file vecchio non ha.
@@ -154,6 +155,7 @@ func (s *dati) completa() {
 	metti(&s.Vicini)
 	metti(&s.Stp)
 	metti(&s.Correzioni)
+	metti(&s.Prodotti)
 	metti(&s.NomiReti)
 	metti(&s.Coppie)
 	metti(&s.Porte)
@@ -470,6 +472,7 @@ var (
 	reServer  = regexp.MustCompile(`(?im)^server: *(.+?)\r`)
 	campiMNDP = map[int]string{5: "nome", 7: "versione", 8: "modello", 16: "interfaccia"}
 	campiCDP  = map[int]string{1: "nome", 3: "porta", 5: "versione", 6: "modello"}
+	campiMed  = map[byte]string{5: "med_hardware", 6: "med_firmware", 7: "med_software", 8: "med_seriale", 9: "med_marca", 10: "med_modello"}
 	nomiUDP   = map[int]string{10001: "Ubiquiti", 5355: "LLMNR", 3702: "WS-Discovery"}
 	nomiIP    = map[byte]string{2: "IGMP", 89: "OSPF", 112: "VRRP", 103: "PIM", 1: "ICMP"}
 )
@@ -577,6 +580,10 @@ func (s *stato) lldp(r *record, v int, m string, d []byte) {
 			x.metti("modello", pulisci(c))
 		case ty == 8 && len(c) >= 6 && c[0] == 5:
 			x.metti("gestione", ip4(c[2:6]))
+		case ty == 127 && len(c) > 4 && string(c[:3]) == "\x00\x12\xbb": // LLDP-MED: l'etichetta
+			if k := campiMed[c[3]]; k != "" {
+				x.metti(k, pulisci(c[4:]))
+			}
 		}
 	}
 	s.vicino(r, v, m, x)

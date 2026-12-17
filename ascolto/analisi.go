@@ -219,6 +219,7 @@ type dispositivo struct {
 	Ad       *postoAD            `json:"ad,omitempty"`
 	Tabella  float64             `json:"tabella,omitempty"`
 	Attacco  *attacco            `json:"attacco,omitempty"`
+	Prodotto *prodotto           `json:"prodotto,omitempty"`
 }
 
 // chi: come chiamarlo in una frase.
@@ -311,6 +312,8 @@ type vicinoSTP struct {
 }
 
 type vistaRete struct {
+	Inventario  []voceInventario    `json:"inventario"`
+	SenzaNome   int                 `json:"indirizzi_casuali"` // indirizzi casuali lasciati fuori dall'inventario
 	Titolo      string              `json:"titolo"`
 	Cliente     string              `json:"cliente"`
 	Sede        string              `json:"sede"`
@@ -391,6 +394,7 @@ func vista(s *dati) *vistaRete {
 	}
 	v.Switch, v.Cavi = a.cablaggio()
 	a.occupazione()
+	v.Inventario, v.SenzaNome = a.inventario(px)
 	v.Avvisi = append(a.avvisi(), a.avvisiSwitch(v.Switch, v.Cavi)...)
 	v.Proxmox, v.Avvisi = px, append(v.Avvisi, a.avvisiProxmox(px)...)
 	v.Dominio, v.Avvisi = dom, append(v.Avvisi, avvisiDominio(dom)...)

@@ -52,7 +52,7 @@ func TestPreseDaiNomi(t *testing.T) {
 }
 
 func TestExcelSiApre(t *testing.T) {
-	b, err := excel([]foglio{{"SW/uno [a]", [][]string{titoliCablaggio, {"0/1", "=1+1 <b>&", "in use", "1000", "10", "\x01x", "", "", "", "", "", "", "", ""}}}, {"sw-uno -a-", [][]string{titoliCablaggio}}})
+	b, err := excel([]foglio{{"SW/uno [a]", [][]string{titoliCablaggio, {"0/1", "=1+1 <b>&", "in use", "1000", "10", "\x01x", "", "", "", "", "", "", "", ""}}, largheCablaggio}, {"sw-uno -a-", [][]string{titoliCablaggio}, largheCablaggio}})
 	if err != nil {
 		t.Fatal(err)
 	}

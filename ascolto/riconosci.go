@@ -24,6 +24,7 @@ import (
 // scoperta: cosa ha detto di sé un apparato. Sono testi suoi, quindi da non credere sulla parola e da ripulire sempre.
 type scoperta struct {
 	nomi, modelli, servizi, web, upnp []string
+	prodotto                          *prodotto
 }
 
 func (x *scoperta) vuota() bool {
@@ -131,6 +132,8 @@ func (s *stato) riconosciuto(id string, x *scoperta) {
 			s.info(r, k, t)
 		}
 	}
+	_, mac := divisa(id)
+	s.mettiProdotti(mac, x.prodotto)
 }
 
 func interroga(ctx context.Context, ip string) *scoperta {
@@ -147,6 +150,9 @@ func interroga(ctx context.Context, ip string) *scoperta {
 	g.Wait()
 	x := &scoperta{}
 	for _, p := range parti {
+		if p.prodotto != nil {
+			x.prodotto = p.prodotto
+		}
 		for _, q := range []struct {
 			a *[]string
 			l []string
@@ -314,6 +320,7 @@ func leggiUPnP(b []byte, x *scoperta) {
 			Marca   string `xml:"manufacturer"`
 			Modello string `xml:"modelName"`
 			Numero  string `xml:"modelNumber"`
+			Seriale string `xml:"serialNumber"`
 		} `xml:"device"`
 	}
 	if xml.Unmarshal(b, &r) != nil {
@@ -321,10 +328,16 @@ func leggiUPnP(b []byte, x *scoperta) {
 	}
 	agg(&x.nomi, r.D.Nome)
 	agg(&x.modelli, strings.Join(strings.Fields(r.D.Marca+" "+r.D.Modello+" "+r.D.Numero), " "))
+	if t := r.D.Marca + " " + r.D.Modello; r.D.Modello != "" && !reSistema.MatchString(t) {
+		x.prodotto = (&prodotto{Da: daUPnP, Marca: r.D.Marca, Modello: r.D.Modello, Seriale: r.D.Seriale}).pulito()
+	}
 }
 
 // scarica una pagina, al massimo 256 kB. Non segue rimandi verso altri apparati.
-func scarica(ctx context.Context, u string) ([]byte, http.Header) {
+func scarica(ctx context.Context, u string) ([]byte, http.Header) { return scaricaCon(ctx, u, "", nil) }
+
+// scaricaCon manda anche una domanda, per i servizi che la vogliono.
+func scaricaCon(ctx context.Context, u, tipo string, corpo []byte) ([]byte, http.Header) {
 	casa, err := url.Parse(u)
 	if err != nil {
 		return nil, nil
@@ -340,9 +353,16 @@ func scarica(ctx context.Context, u string) ([]byte, http.Header) {
 		}
 		return nil
 	}}
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	metodo := http.MethodGet
+	if tipo != "" {
+		metodo = http.MethodPost
+	}
+	r, err := http.NewRequestWithContext(ctx, metodo, u, bytes.NewReader(corpo))
 	if err != nil {
 		return nil, nil
+	}
+	if tipo != "" {
+		r.Header.Set("Content-Type", tipo)
 	}
 	r.Header.Set("User-Agent", "Mozilla/5.0")
 	a, err := c.Do(r)
