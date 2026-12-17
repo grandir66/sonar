@@ -122,7 +122,7 @@ Sonar points out what deserves a look: an address used by several devices, an ad
 
 ### Upload, only on authorised computers
 
-If your organisation runs its own archive, it can give you an authorisation code. Enter it from **Sessions… → Upload code…** (on the Mac also from the Sonar menu) and an **Upload…** button appears.
+If your organisation runs its own archive, it can give you an authorisation code. Enter it from **Sessions… → Registration code…** (on the Mac also from the Sonar menu) and an **Upload…** button appears.
 
 - Without a code there is no button and nothing can be sent.
 - You choose the customer, see what is sent and where, then confirm. Nothing is uploaded on its own.

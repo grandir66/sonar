@@ -250,6 +250,7 @@ type cattura struct {
 	canale string        // cartella del canale, quando tcpdump gira da amministratore su Mac
 	uscito chan struct{} // chiuso quando il programma è finito (solo col canale)
 	viva   atomic.Bool
+	persa  string // scritto prima di fermarsi, se la rete è caduta
 	finita chan struct{}
 	aperto chan struct{} // chiuso quando il canale è aperto in lettura
 }
@@ -499,7 +500,7 @@ func (s *sessione) avvia(p string, minuti int, di etichetta, tutto bool) error {
 		s.fine = s.avviata.Add(time.Duration(minuti) * time.Minute)
 	}
 	go s.ascolta(c, st)
-	go s.custode(c, s.fine)
+	go s.custode(c, s.fine, nuovaGuardia(p))
 	return nil
 }
 
@@ -511,6 +512,9 @@ func (s *sessione) ascolta(c *cattura, st *stato) {
 	voluto := !c.viva.Swap(false)
 	coda := c.chiudi()
 	testo := ""
+	if voluto && c.persa != "" {
+		testo = c.persa + ": listening stopped, and what was found is saved. It does not resume by itself: press “▶ Start” when the network is back."
+	}
 	if !voluto {
 		righe := strings.Split(strings.TrimSpace(coda), "\n")
 		basso := strings.ToLower(coda)
@@ -540,9 +544,9 @@ func (s *sessione) ascolta(c *cattura, st *stato) {
 	}
 }
 
-// custode salva ogni mezzo minuto e ferma all'ora prevista.
-func (s *sessione) custode(c *cattura, fine time.Time) {
-	t := time.NewTicker(time.Second)
+// custode salva ogni mezzo minuto e ferma all'ora prevista, o quando la rete cade.
+func (s *sessione) custode(c *cattura, fine time.Time, g *guardia) {
+	t := time.NewTicker(passo)
 	defer t.Stop()
 	for n := 1; ; n++ {
 		select {
@@ -556,6 +560,13 @@ func (s *sessione) custode(c *cattura, fine time.Time) {
 		if !fine.IsZero() && time.Now().After(fine) {
 			s.ferma()
 			return
+		}
+		if g != nil {
+			if x := g.persa(time.Now()); x != "" {
+				c.persa = x
+				s.ferma()
+				return
+			}
 		}
 		if n%30 == 0 {
 			s.salva()

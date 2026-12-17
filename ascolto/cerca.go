@@ -60,6 +60,7 @@ type attivita struct {
 	Finita bool   `json:"finita"`
 	Errore string `json:"errore"`
 	nota   string
+	persa  string // la rete è caduta: che cosa è successo
 	basta  context.CancelFunc
 	chiusa chan struct{}
 }
@@ -76,6 +77,7 @@ func (s *sessione) comincia(c controllo, lavoro func(context.Context, *attivita,
 	st.Lock()
 	st.zitto++
 	st.Unlock()
+	go s.sorveglia(ctx, a, s.porta)
 	go func() {
 		defer close(a.chiusa)
 		err := lavoro(ctx, a, st)
@@ -89,6 +91,10 @@ func (s *sessione) comincia(c controllo, lavoro func(context.Context, *attivita,
 		}
 		if fermato {
 			a.Esito = fmt.Sprintf("stopped after %d of %d", a.Fatti, a.Quanti)
+			if a.persa != "" {
+				a.Esito += ", network lost"
+				a.Errore = fmt.Sprintf("%s: “%s” stopped after %d of %d. What was found is kept. It does not resume by itself: start it again when the network is back.", a.persa, a.Cosa, a.Fatti, a.Quanti)
+			}
 		} else if err != nil {
 			a.Errore, a.Esito = err.Error(), "failed"
 		}

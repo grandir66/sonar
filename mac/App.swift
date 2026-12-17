@@ -61,7 +61,7 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDele
             i.submenu = s
             m.addItem(i)
         }
-        voce("Sonar", [("Upload Code…", #selector(codiceInvio), ""), ("Hide Sonar", #selector(NSApplication.hide(_:)), "h"), ("Quit Sonar", #selector(NSApplication.terminate(_:)), "q")])
+        voce("Sonar", [("Register This Computer…", #selector(codiceInvio), ""), ("Hide Sonar", #selector(NSApplication.hide(_:)), "h"), ("Quit Sonar", #selector(NSApplication.terminate(_:)), "q")])
         voce("Edit", [("Undo", Selector(("undo:")), "z"), ("Cut", #selector(NSText.cut(_:)), "x"), ("Copy", #selector(NSText.copy(_:)), "c"),
                           ("Paste", #selector(NSText.paste(_:)), "v"), ("Select All", #selector(NSText.selectAll(_:)), "a")])
         voce("Window", [("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), ("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f")])
