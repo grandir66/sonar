@@ -31,6 +31,17 @@ type portaSwitch struct {
 	Errori uint64 `json:"errori,omitempty"`
 	Pacch  uint64 `json:"pacchetti,omitempty"`
 	Fascio int    `json:"fascio,omitempty"` // porta logica (LAG) di cui fa parte
+	// dalla 0.23.0, e solo da chi le dice
+	Spenta    bool    `json:"spenta,omitempty"` // da chi gestisce lo switch
+	Da        float64 `json:"da,omitempty"`     // ultimo cambio fra su e giù, o accensione dello switch
+	Duplex    string  `json:"duplex,omitempty"`
+	Tag       []int   `json:"tag,omitempty"`
+	SoloTag   bool    `json:"solo_tag,omitempty"` // non passa niente senza tag
+	Poe       bool    `json:"poe,omitempty"`
+	PoeWatt   float64 `json:"poe_watt,omitempty"`
+	PoeClasse string  `json:"poe_classe,omitempty"`
+	Entra     int64   `json:"entra,omitempty"` // bit al secondo, nello switch
+	Esce      int64   `json:"esce,omitempty"`
 }
 
 type vistoSwitch struct {
@@ -68,8 +79,12 @@ type switchLetto struct {
 	Altri      []string     `json:"altri,omitempty"` // altri indirizzi dello stesso apparato
 	Reti       []reteSwitch `json:"reti,omitempty"`
 	// chi dice di esserci nella stessa rete, senza sapere su quale porta
-	Annunciati []vicinoSwitch `json:"annunciati,omitempty"`
-	Errori     *letturaErrori `json:"controllo_errori,omitempty"`
+	Annunciati []vicinoSwitch    `json:"annunciati,omitempty"`
+	Errori     *letturaErrori    `json:"controllo_errori,omitempty"`
+	NomiVlan   map[string]string `json:"nomi_vlan,omitempty"`
+	PoeMax     int               `json:"poe_max,omitempty"` // watt
+	PoeUsati   int               `json:"poe_usati,omitempty"`
+	Trovati    []trovata         `json:"trovati,omitempty"` // porte trovate col traffico
 	arp        []voceARP
 }
 
@@ -111,6 +126,7 @@ func leggiSwitch(ctx context.Context, indirizzo, com string) (*switchLetto, erro
 	if v, e := s.uno(ctx, oPon+"1.1.0"); e == nil {
 		x.Mac = v.mac()
 	}
+	prima := leggiByte(per)
 	descr, tipo, fis, oper, errIn, errOut := per(oIF+"2"), per(oIF+"3"), per(oIF+"6"), per(oIF+"8"), per(oIF+"14"), per(oIF+"20")
 	nome, pacch, veloce, note := per(oIFX+"1"), per(oIFX+"7"), per(oIFX+"15"), per(oIFX+"18")
 	fascio := per("1.2.840.10006.300.43.1.2.1.1.13")
@@ -140,6 +156,9 @@ func leggiSwitch(ctx context.Context, indirizzo, com string) (*switchLetto, erro
 	}
 	x.reti(per)
 	x.vicini(per, ponte)
+	if err == nil {
+		x.dettagliPorte(ctx, s, ponte, prima)
+	}
 	return x, err
 }
 
@@ -451,6 +470,9 @@ func (s *stato) aggiungiSwitch(letti []*switchLetto) {
 		if v := s.S.Switch.di(x.IP); v != nil && x.Errori == nil { // rileggere lo switch non butta l'ultimo controllo degli errori
 			x.Errori = v.Errori
 		}
+		if v := s.S.Switch.di(x.IP); v != nil && len(x.Trovati) == 0 {
+			x.Trovati = v.Trovati
+		}
 		s.S.Switch.metti(x.IP, x)
 		for _, v := range x.Visti {
 			if len(noti[v.Mac]) > 0 {
@@ -534,6 +556,7 @@ type attacco struct {
 	Vlan   int    `json:"vlan"`
 	Con    int    `json:"con"`    // quanti altri indirizzi sulla stessa porta
 	Dietro string `json:"dietro"` // il vicino che si annuncia su quella porta
+	Da     string `json:"da,omitempty"`
 	Certo  bool   `json:"certo"`
 }
 
@@ -546,20 +569,28 @@ type portaVista struct {
 	Quanti   int      `json:"quanti"`
 	Male     bool     `json:"male"`
 	Posto    *posto   `json:"posto,omitempty"` // dove sta sul frontale, se è una presa vera
+	Capo     string   `json:"capo,omitempty"`  // di più apparati, quello a cui è attaccato il cavo
+	Perche   string   `json:"perche,omitempty"`
+	Ignoto   bool     `json:"ignoto,omitempty"` // dietro c'è probabilmente uno switch che nessuno annuncia
+	Come     []string `json:"come,omitempty"`   // da cosa si sa chi c'è
 }
 
 type switchVisto struct {
-	ID         string         `json:"id"`
-	IP         string         `json:"ip"`
-	Nome       string         `json:"nome"`
-	Modello    string         `json:"modello"`
-	Ora        float64        `json:"ora"`
-	Porte      []portaVista   `json:"porte"`
-	Reti       []reteSwitch   `json:"reti,omitempty"`
-	Annunciato bool           `json:"annunciato,omitempty"`
-	IPVicino   bool           `json:"ip_vicino,omitempty"` // indirizzo dedotto, non annunciato
-	Errori     *letturaErrori `json:"controllo_errori,omitempty"`
-	Dietro     []string       `json:"dietro,omitempty"` // apparati che stanno da qualche parte dietro di lui
+	ID         string            `json:"id"`
+	IP         string            `json:"ip"`
+	Nome       string            `json:"nome"`
+	Modello    string            `json:"modello"`
+	Ora        float64           `json:"ora"`
+	Porte      []portaVista      `json:"porte"`
+	Reti       []reteSwitch      `json:"reti,omitempty"`
+	Annunciato bool              `json:"annunciato,omitempty"`
+	IPVicino   bool              `json:"ip_vicino,omitempty"` // indirizzo dedotto, non annunciato
+	Errori     *letturaErrori    `json:"controllo_errori,omitempty"`
+	Dietro     []string          `json:"dietro,omitempty"`    // apparati che stanno da qualche parte dietro di lui
+	SenzaMac   bool              `json:"senza_mac,omitempty"` // non dice su quale porta vede gli indirizzi
+	NomiVlan   map[string]string `json:"nomi_vlan,omitempty"`
+	PoeMax     int               `json:"poe_max,omitempty"`
+	PoeUsati   int               `json:"poe_usati,omitempty"`
 }
 
 type cavo struct {
@@ -857,7 +888,9 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 	for _, d := range a.disp {
 		if nostro >= 0 && d.Mac == a.S.Mio {
 			d.Attacco = &attacco{Switch: cmp.Or(sw[nostro].Nome, sw[nostro].IP), Porta: sw[nostro].qui, Vlan: d.Vlan, Certo: true}
-			if d.Vlan == 0 {
+			if p := sw[nostro].portaDetta(sw[nostro].qui); p != 0 {
+				sopra[[2]int{nostro, p}] = append(sopra[[2]int{nostro, p}], d.ID)
+			} else if d.Vlan == 0 {
 				dietro[nostro] = append(dietro[nostro], d.ID)
 			}
 			continue
@@ -888,9 +921,32 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 		}
 	}
 
+	// dove lo switch non dice gli indirizzi vale la porta trovata col traffico, se non porta a un altro switch
+	colTraffico := map[[2]int]bool{}
+	for i, x := range sw {
+		for _, t := range x.Trovati {
+			p := x.logica(t.Porta)
+			if j, e := suo[t.Mac]; e && j >= 0 || len(x.Visti) > 0 || len(verso[i][p]) > 0 || slices.ContainsFunc(cavi, func(c cavo) bool {
+				return c.A == i && c.B >= 0 && x.logica(c.ia) == p && c.ia != 0 || c.B == i && x.logica(c.ib) == p && c.ib != 0
+			}) {
+				continue
+			}
+			for _, d := range a.disp {
+				if d.Mac != t.Mac || d.Attacco != nil && d.Attacco.Certo {
+					continue
+				}
+				d.Attacco = &attacco{Switch: cmp.Or(x.Nome, x.IP), Porta: x.nomePorta(p), Vlan: d.Vlan, Certo: true, Da: map[bool]string{true: "traffic test", false: "traffic test, likely"}[t.Certo]}
+				for j := range dietro {
+					dietro[j] = slices.DeleteFunc(dietro[j], func(id string) bool { return id == d.ID })
+				}
+				sopra[[2]int{i, p}], colTraffico[[2]int{i, p}] = append(sopra[[2]int{i, p}], d.ID), true
+			}
+		}
+	}
+
 	out := []switchVisto{}
 	for i, x := range sw {
-		w := switchVisto{IP: x.IP, Nome: x.Nome, Modello: x.Modello, Ora: x.Ora, Porte: []portaVista{}, Reti: x.Reti, Annunciato: x.Annunciato, IPVicino: x.ipVicino, Dietro: dietro[i], Errori: x.Errori}
+		w := switchVisto{SenzaMac: !x.Annunciato && len(x.Visti) == 0, NomiVlan: x.NomiVlan, PoeMax: x.PoeMax, PoeUsati: x.PoeUsati, IP: x.IP, Nome: x.Nome, Modello: x.Modello, Ora: x.Ora, Porte: []portaVista{}, Reti: x.Reti, Annunciato: x.Annunciato, IPVicino: x.ipVicino, Dietro: dietro[i], Errori: x.Errori}
 		if d := a.perIP["|"+x.IP]; d != nil {
 			w.ID = d.ID
 		}
@@ -907,6 +963,7 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 					q.Verso, q.Vicino, q.VicinoP = c.A, cmp.Or(sw[c.A].Nome, sw[c.A].IP), c.PortaA
 				}
 			}
+			a.chiCe(&q, vicinoDi(i, p.I), colTraffico[[2]int{i, p.I}])
 			q.Male = p.Errori >= 100 && float64(p.Errori) > float64(p.Pacch)*0.001
 			if o, ok := prese[p.I]; ok {
 				q.Posto = &o

@@ -287,6 +287,15 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 			return nil, err
 		}
 		return nil, s.controllaErrori(x.Porta, x.Indirizzo, x.Comunita, x.Secondi)
+	case "/api/trova-porta":
+		var x struct {
+			Indirizzo, Comunita string
+			Apparati            []string
+		}
+		if err := leggi(&x); err != nil {
+			return nil, err
+		}
+		return nil, s.trovaPorte(x.Indirizzo, x.Comunita, x.Apparati)
 	case "/api/invio":
 		return statoInvio()
 	case "/api/autorizza":

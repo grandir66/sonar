@@ -60,9 +60,9 @@ Optional: `nmap` for service versions and for the Deep scan, Chrome, Edge or Chr
 
 ![Devices view with a NAS selected and its links to the cameras](docs/devices.png)
 
-**Switches and links**: how switches are connected, with ports and speeds.
+**Switches and links**: how switches are connected, with ports and speeds, and the devices under the port they use: virtual machines behind their server, wireless devices behind their access point, and a likely unmanaged switch where several devices share a port.
 
-![Switches view with the port table of one switch](docs/switches.png)
+![Switches view with the devices on each port](docs/switches.png)
 
 **Protocols**: what is spoken on the network, what it is for and which services are unencrypted.
 
@@ -78,7 +78,7 @@ Click a network to see every address as a cell: seen, gateway, asked for but nev
 
 ### Switch ports and cabling
 
-A drawing of the ports: in use, slow, with errors, going to another switch. Click a port to see what is plugged in. **Cabling table for Excel** creates a table to complete with patch panel, outlet and room.
+The **Ports** view shows one switch at a time: a drawing of its ports, then for each one what is plugged in, state, speed, VLANs, PoE, and how Sonar knows it. Filters find ports free for 30 days, with several devices, not identified or to check. Click a port to see every address heard there. How much is shown depends on what the switch provides. **Cabling table for Excel** creates a table to complete with patch panel, outlet and room.
 
 ![Drawing of the ports of a switch, one of them with errors](docs/ports.png)
 
@@ -89,6 +89,7 @@ A drawing of the ports: in use, slow, with errors, going to another switch. Clic
 | **Find devices** | ARP search on the network of this computer and on the tagged VLANs the switch port carries. |
 | **Identify devices** | Asks for name, model and services (mDNS, SSDP, NetBIOS, DNS, web page title). Never tries passwords. |
 | **Read switches** | Links, ports, errors, VLANs and which port each device is plugged into. From one switch it continues to the neighbours it announces, and adds the networks behind the routers. |
+| **Find the port** | For switches that do not say on which port they see each device: sends two short bursts of packets to a device and watches which port counter grows. It works for devices in the same network as this computer, with any brand that provides the standard counters. New, still little tested. |
 | **Check port errors** | Reads the error counters of a switch twice and splits them by type (CRC, collisions, discards…): which are growing now, and the likely cause. |
 | **Scan ports** | Open ports, with service versions if `nmap` is installed. |
 | **Deep scan** | On up to 10 devices ticked in the list: computer name, domain, Windows version, databases, certificates, likely operating system, weak points, or all 65,535 ports. Needs `nmap`. |
@@ -97,7 +98,7 @@ A drawing of the ports: in use, slow, with errors, going to another switch. Clic
 | **Read Active Directory** | From a domain controller, with a normal user of the domain: who controls the domain and through which groups, unused users and computers, about 60 security checks with what to do, groups, controllers, password rules, policies, trusts, sites and DNS zones. Passwords are never read. Optionally, with a domain administrator, it also checks inside every controller: updates, LDAP and SMB signing, NTLMv1, WDigest, print service, audit, passwords left in the policies. |
 | **Find the Internet path** | The routers on the way to the Internet. |
 
-- *Read switches* and *Check port errors* need read-only SNMP v2c. The community is never saved.
+- *Read switches*, *Find the port* and *Check port errors* need read-only SNMP v2c. The community is never saved.
 - *Find*, *Identify* and *Scan ports* also work inside tagged VLANs. The last two use an address from DHCP or one you type.
 - Right-click a switch to continue the scan from there, with another community if needed.
 - Tagged VLANs need `sudo setcap cap_net_raw+ep` on the program on Linux, and access to the capture devices on Mac (ChmodBPF, from Wireshark).
@@ -131,7 +132,7 @@ If your organisation runs its own archive, it can give you an authorisation code
 | `inventory.csv`, `connections.csv` | Devices, and who talks to whom |
 | `switch-ports.csv`, `port-errors.csv` | If the switches were read |
 | `comparison.csv` | If two sessions were compared |
-| `cabling ….xlsx` | From the cabling button, in the Switches view |
+| `cabling ….xlsx` | From the cabling button, in the Ports view |
 
 ## Limits
 
