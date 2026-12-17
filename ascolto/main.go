@@ -4,8 +4,10 @@
 package main
 
 import (
+	"bytes"
 	"crypto/subtle"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +24,15 @@ import (
 
 //go:embed web/index.html
 var pagina []byte
+
+// marchio: logo facoltativo di chi costruisce la sua copia (web/marchio.png, vedi il tag «marchio»). Vuoto: non si vede niente.
+var marchio []byte
+
+func init() {
+	if len(marchio) > 0 {
+		pagina = bytes.Replace(pagina, []byte("<!--marchio-->"), []byte(`<img alt="" src="data:image/png;base64,`+base64.StdEncoding.EncodeToString(marchio)+`">`), 1)
+	}
+}
 
 const richiestaMax = 600_000_000
 

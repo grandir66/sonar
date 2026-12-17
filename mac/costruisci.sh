@@ -2,7 +2,7 @@
 # Crea «dist/Sonar.app». Per costruirla servono gli strumenti di Apple e Go; per usarla, niente.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-APP="dist/Sonar.app"
+D=${DEST:-dist}; APP="$D/Sonar.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 T=$(mktemp -d "${TMPDIR:-/tmp}/icona.XXXXXX"); mkdir "$T/i.iconset"
@@ -13,7 +13,7 @@ rm -rf "$T"
 B=$(mktemp -d "${TMPDIR:-/tmp}/ascolto.XXXXXX")
 for a in arm64 x86_64; do
   swiftc -O -target "$a-apple-macos13.0" -o "$B/finestra-$a" mac/App.swift
-  GOOS=darwin GOARCH=${a/x86_64/amd64} CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$B/motore-$a" ./ascolto
+  GOOS=darwin GOARCH=${a/x86_64/amd64} CGO_ENABLED=0 go build -tags "${TAGS:-}" -trimpath -buildvcs=false -ldflags="-s -w" -o "$B/motore-$a" ./ascolto
 done
 lipo -create -output "$APP/Contents/MacOS/sonar" "$B"/finestra-*
 lipo -create -output "$APP/Contents/MacOS/engine" "$B"/motore-*
@@ -24,7 +24,7 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Sonar</string><key>CFBundleIdentifier</key><string>io.github.grandir66.sonar</string>
 <key>CFBundleExecutable</key><string>sonar</string><key>CFBundleIconFile</key><string>icona</string>
-<key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>0.24.1</string>
+<key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>0.25.0</string>
 <key>NSLocalNetworkUsageDescription</key><string>Used by the scans, only when you start them.</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string><key>NSHighResolutionCapable</key><true/>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
