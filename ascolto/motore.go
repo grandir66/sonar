@@ -236,6 +236,7 @@ func caricaStato(b []byte) (*stato, error) {
 	if s.S.Pacchetti == 0 {
 		s.S.Pacchetti = tot
 	}
+	s.riordinaReti(true)
 	return s, nil
 }
 
@@ -352,6 +353,13 @@ func (s *stato) rec(v int, m string) (r *record, nuovo bool) {
 	k := strconv.Itoa(v) + "|" + m
 	if r, ok := s.S.Mac.prendi(k); ok {
 		return r, false
+	}
+	// uno switch ne parlava senza dire la VLAN: eccola
+	if q := strconv.Itoa(vlanIgnota) + "|" + m; v != vlanIgnota {
+		if r, ok := s.S.Mac.prendi(q); ok && r.IP.n() == 0 {
+			s.sposta(q, k)
+			return r, true
+		}
 	}
 	r = &record{Primo: s.ora, Ultimo: s.ora, IP: nuova[*vistoIP](), Info: nuova[[]string](), Proto: nuova[int]()}
 	if s.S.Mac.n() < massimo {

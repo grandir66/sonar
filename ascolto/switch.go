@@ -464,6 +464,13 @@ func (s *stato) aggiungiSwitch(letti []*switchLetto) {
 			}
 		}
 	}
+	if len(conti) > 1 {
+		delete(conti, 0) // chi non dice la VLAN non può dire qual è la nostra
+	}
+	conVlan := s.S.Vlan.n() > 1
+	for _, x := range letti {
+		conVlan = conVlan || slices.ContainsFunc(x.Visti, func(v vistoSwitch) bool { return v.Vlan > 1 })
+	}
 	for v, n := range conti {
 		if n > conti[nostra] || n == conti[nostra] && v < nostra {
 			nostra = v
@@ -481,21 +488,32 @@ func (s *stato) aggiungiSwitch(letti []*switchLetto) {
 			x.Prodotto = v.Prodotto
 		}
 		s.S.Switch.metti(x.IP, x)
-		for _, v := range x.Visti {
-			if len(noti[v.Mac]) > 0 {
-				continue
+	}
+	// prima gli switch che dicono la VLAN, poi gli altri
+	for _, dice := range []bool{true, false} {
+		for _, x := range letti {
+			for _, v := range x.Visti {
+				if len(noti[v.Mac]) > 0 || dice != (v.Vlan != 0) {
+					continue
+				}
+				vl := v.Vlan
+				if vl == 0 && conVlan {
+					vl = vlanIgnota
+				} else if vl == nostra {
+					vl = 0
+				}
+				r, _ := s.rec(vl, v.Mac)
+				r.Tabella = t
+				noti[v.Mac] = []string{strconv.Itoa(vl) + "|" + v.Mac}
 			}
-			vl := v.Vlan
-			if vl == nostra {
-				vl = 0
-			}
-			r, _ := s.rec(vl, v.Mac)
-			r.Tabella = t
-			noti[v.Mac] = []string{strconv.Itoa(vl) + "|" + v.Mac}
 		}
 	}
 	for _, x := range letti {
-		x.vlanDelleReti(noti, nostra)
+		x.vlanDelleReti(noti, nostra, func(k string, n netip.Prefix) bool {
+			// chi si è sentito con un indirizzo di un'altra rete non dice niente di questa: può stare in tutte e due
+			r := s.S.Mac.di(k)
+			return r != nil && !r.debole() && r.IP.n() > 0 && !slices.ContainsFunc(r.IP.chiavi, func(ip string) bool { return dentro(n, ip) })
+		})
 		// l'apparato stesso, in ogni rete dove ha un indirizzo
 		miei := map[string]bool{}
 		for _, r := range x.Reti {
@@ -530,8 +548,18 @@ func (s *stato) aggiungiSwitch(letti []*switchLetto) {
 				r, _ := s.rec(vl, v.mac)
 				r.Tabella = t
 				noti[v.mac] = []string{k}
-			case !slices.Contains(l, k):
+			case !ok:
 				k = l[0]
+			case !slices.Contains(l, k):
+				// il router dice in quale rete sta: un altro posto vale solo se lì lo si è sentito
+				if r := s.S.Mac.di(l[0]); len(l) == 1 && r != nil && r.debole() && r.IP.n() == 0 {
+					s.sposta(l[0], k)
+					noti[v.mac] = []string{k}
+					break
+				}
+				r, _ := s.rec(vl, v.mac)
+				r.Tabella = t
+				noti[v.mac] = append(l, k)
 			}
 			if r := s.S.Mac.di(k); r != nil && !r.IP.ha(v.ip) && r.IP.n() < 64 {
 				r.IP.metti(v.ip, &vistoIP{Primo: t, Ultimo: t, Via: "router"})
@@ -549,6 +577,7 @@ func (s *stato) aggiungiSwitch(letti []*switchLetto) {
 			}
 		}
 	}
+	s.riordinaReti(false)
 	if len(letti) > 0 {
 		s.evento(plurale(len(letti), "switch")+" read", "")
 	}

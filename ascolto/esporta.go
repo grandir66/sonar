@@ -63,7 +63,7 @@ func perIndirizzo(a, b *dispositivo) int {
 func csvInventario(v *vistaRete) []byte {
 	out := [][]string{{"VLAN", "IP", "MAC", "Name", "Type", "Evidence", "Vendor", "Roles", "Offers", "Details", "Protocols", "First seen", "Last seen", "Found by", "Open ports", "Switch", "Switch port", "Model", "Operating system", "Domain", "Problems found", "Manufacturer", "Product model", "Serial", "Firmware"}}
 	l := slices.Clone(v.Dispositivi)
-	slices.SortStableFunc(l, func(a, b *dispositivo) int { return cmp.Or(a.Vlan-b.Vlan, perIndirizzo(a, b)) })
+	slices.SortStableFunc(l, func(a, b *dispositivo) int { return cmp.Or(ordineVlan(a.Vlan)-ordineVlan(b.Vlan), perIndirizzo(a, b)) })
 	for _, d := range l {
 		var det, off []string
 		for _, k := range d.Info.chiavi {
@@ -208,9 +208,20 @@ func tabella(titoli []string, righe [][]string) string {
 	return b.String()
 }
 
+// ordineVlan: quelle non note in fondo.
+func ordineVlan(v int) int {
+	if v < 0 {
+		return 5000
+	}
+	return v
+}
+
 func nomeVlan(v int) string {
 	if v == 0 {
 		return "untagged"
+	}
+	if v < 0 {
+		return "VLAN not known"
 	}
 	return "VLAN " + strconv.Itoa(v)
 }

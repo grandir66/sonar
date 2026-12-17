@@ -121,7 +121,7 @@ func smista(ctx context.Context, scheda string, l []bersaglio, usaTag bool, miei
 	}
 	vlan := map[int]bool{}
 	for _, b := range l {
-		if v := b.vlan(); v != 0 {
+		if v := b.vlan(); v > 0 {
 			vlan[v] = true
 		}
 	}
@@ -136,7 +136,7 @@ func smista(ctx context.Context, scheda string, l []bersaglio, usaTag bool, miei
 		note = append(note, fmt.Sprintf("VLAN %d: %s outside network %s, skipped", v, plurale(fuori[v], "device"), pile[v].rete))
 	}
 	via = func(b bersaglio) (context.Context, bool) {
-		if b.vlan() == 0 {
+		if b.vlan() <= 0 {
 			return ctx, true
 		}
 		p := pile[b.vlan()]

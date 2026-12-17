@@ -194,25 +194,29 @@ func percorri(ctx context.Context, l []string, com string, prosegui bool, noti m
 var reVlan = regexp.MustCompile(`(?i)vlan[^0-9]{0,3}(\d{1,4})`)
 
 // vlanDelleReti: in quale VLAN sta ogni rete di un router. Lo dicono gli apparati già noti che ci abitano; se non ce n'è, il nome della porta.
-func (x *switchLetto) vlanDelleReti(noti map[string][]string, nostra int) {
+func (x *switchLetto) vlanDelleReti(noti map[string][]string, nostra int, altrove func(string, netip.Prefix) bool) {
 	for i := range x.Reti {
 		r := &x.Reti[i]
 		conti := map[int]int{}
 		for _, v := range x.arp {
-			if l := noti[v.mac]; len(l) == 1 && r.rete().Contains(netip.MustParseAddr(v.ip)) {
-				k, _ := divisa(l[0])
-				conti[intero(k)]++
+			if l := noti[v.mac]; len(l) == 1 && r.rete().Contains(netip.MustParseAddr(v.ip)) && !altrove(l[0], r.rete()) {
+				if k, _ := divisa(l[0]); intero(k) >= 0 {
+					conti[intero(k)]++
+				}
 			}
 		}
-		r.Vlan = 0
+		r.Vlan = vlanIgnota
 		for v, n := range conti {
 			if n > conti[r.Vlan] || n == conti[r.Vlan] && v < r.Vlan {
 				r.Vlan = v
 			}
 		}
 		if p := x.porta(r.Porta); len(conti) == 0 && p != nil {
-			if m := reVlan.FindStringSubmatch(p.Nome); m != nil && intero(m[1]) < 4095 && intero(m[1]) != nostra {
+			if m := reVlan.FindStringSubmatch(p.Nome); m != nil && intero(m[1]) < 4095 {
 				r.Vlan = intero(m[1])
+				if r.Vlan == nostra {
+					r.Vlan = 0
+				}
 			}
 		}
 	}

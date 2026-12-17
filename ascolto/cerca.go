@@ -440,6 +440,9 @@ func (s *sessione) giroARP(ctx context.Context, a *attivita, st *stato, p string
 			guarda()
 		}
 	}
+	st.Lock()
+	st.riordinaReti(false)
+	st.Unlock()
 	var mute []string
 	for _, r := range reti {
 		if v := strconv.Itoa(r.Vlan); r.Vlan != 0 && perVlan[r.Vlan] == 0 && !slices.Contains(mute, v) {
@@ -506,6 +509,14 @@ func (s *stato) trovatoIn(vlan int, ip netip.Addr, m string) {
 	r, nuovo := s.rec(vlan, m)
 	r.Ultimo, r.Cercato = s.ora, t
 	s.addIP(r, ip.AsSlice(), "arp")
+	// ha risposto qui: se uno switch lo aveva fatto mettere altrove, era un'ipotesi
+	k := strconv.Itoa(vlan) + "|" + m
+	for _, v := range []string{"0", strconv.Itoa(vlanIgnota)} {
+		if q := s.S.Mac.di(v + "|" + m); q != nil && q != r && q.debole() && (q.IP.n() == 0 || q.IP.ha(ip.String())) {
+			s.sposta(v+"|"+m, k)
+			nuovo = false
+		}
+	}
 	if nuovo {
 		s.evento("New device", strconv.Itoa(vlan)+"|"+m)
 	}

@@ -419,6 +419,9 @@ func vista(s *dati) *vistaRete {
 	for _, k := range slices.Sorted(maps.Keys(perVlan)) {
 		v.Vlan = append(v.Vlan, conta{k, perVlan[k]})
 	}
+	if len(v.Vlan) > 1 && v.Vlan[0].ID == vlanIgnota { // in fondo
+		v.Vlan = append(v.Vlan[1:], v.Vlan[0])
+	}
 	for _, k := range s.Vicini.chiavi {
 		x := nuova[string]()
 		_, m := divisa(k)
@@ -1104,8 +1107,8 @@ func elencoVlan(l []int) string {
 	t := make([]string, len(l))
 	for i, v := range l {
 		t[i] = strconv.Itoa(v)
-		if v == 0 {
-			t[i] = "untagged"
+		if v <= 0 {
+			t[i] = nomeVlan(v)
 		}
 	}
 	return strings.Join(t, ", ")
