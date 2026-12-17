@@ -140,6 +140,7 @@ type dati struct {
 	Porte       *ordinata[*esitoPorte]       `json:"porte,omitempty"`           // VLAN|IP → porte aperte
 	AFondo      *ordinata[*esitoAFondo]      `json:"a_fondo,omitempty"`         // VLAN|IP → Deep scan
 	Proxmox     *ordinata[*proxmoxLetto]     `json:"proxmox,omitempty"`         // primo nodo|nome → ultima lettura
+	Dominio     *ordinata[*dominioLetto]     `json:"dominio,omitempty"`         // nome del dominio → ultima lettura
 	Controlli   []controllo                  `json:"controlli,omitempty"`
 	Switch      *ordinata[*switchLetto]      `json:"switch,omitempty"`
 }
@@ -158,6 +159,7 @@ func (s *dati) completa() {
 	metti(&s.Porte)
 	metti(&s.AFondo)
 	metti(&s.Proxmox)
+	metti(&s.Dominio)
 	metti(&s.Switch)
 	if s.Eventi == nil {
 		s.Eventi = []evento{}

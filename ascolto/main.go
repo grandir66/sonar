@@ -1,4 +1,6 @@
 // Ascolto passivo della rete con mappa dal vivo: un solo programma, con la pagina dentro.
+//
+//go:debug x509negativeserial=1
 package main
 
 import (
@@ -244,6 +246,18 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 			return nil, err
 		}
 		return nil, s.leggiDaVMware(x)
+	case "/api/dominio-chi":
+		var x struct{ Indirizzo string }
+		if err := leggi(&x); err != nil {
+			return nil, err
+		}
+		return presentaAD(x.Indirizzo)
+	case "/api/dominio":
+		var x domandaPx
+		if err := leggi(&x); err != nil {
+			return nil, err
+		}
+		return nil, s.leggiDominio(x)
 	case "/api/riconosci":
 		var x struct {
 			Apparati []string

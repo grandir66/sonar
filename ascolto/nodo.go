@@ -774,7 +774,7 @@ func (s *sessione) prontoPerPx() error {
 	vuoto := s.stato.S.Mac.n() == 0
 	s.stato.Unlock()
 	if vuoto {
-		return errors.New("run Find devices or listen first: the hypervisor is read on top of that map")
+		return errors.New("run Find devices or listen first: what is read goes on top of that map")
 	}
 	return nil
 }

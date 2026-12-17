@@ -94,6 +94,7 @@ A drawing of the ports: in use, slow, with errors, going to another switch. Clic
 | **Deep scan** | On up to 10 devices ticked in the list: computer name, domain, Windows version, databases, certificates, likely operating system, weak points, or all 65,535 ports. Needs `nmap`. |
 | **Read Proxmox** | With the root password, used once and never saved: nodes, virtual machines and containers, snapshots, storage, networks, backups and failed jobs, disk health, ZFS and RAID, temperatures, memory errors, serial numbers. Virtual machines are matched with the devices on the map. Read-only. |
 | **Read VMware** | From a vCenter or a single ESXi, with a read-only user: hosts, virtual machines, snapshots, datastores, networks, VMware Tools, alarms, hardware sensors, free space inside the machines. Right-click any device to read it as a hypervisor. |
+| **Read Active Directory** | From a domain controller, with a normal user of the domain: who controls the domain and through which groups, unused users and computers, about 60 security checks with what to do, groups, controllers, password rules, policies, trusts, sites and DNS zones. Passwords are never read. |
 | **Find the Internet path** | The routers on the way to the Internet. |
 
 - *Read switches* and *Check port errors* need read-only SNMP v2c. The community is never saved.

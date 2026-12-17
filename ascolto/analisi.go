@@ -216,6 +216,7 @@ type dispositivo struct {
 	Porte    *esitoPorte         `json:"porte,omitempty"`
 	AFondo   *esitoAFondo        `json:"a_fondo,omitempty"`
 	Px       *postoPx            `json:"px,omitempty"`
+	Ad       *postoAD            `json:"ad,omitempty"`
 	Tabella  float64             `json:"tabella,omitempty"`
 	Attacco  *attacco            `json:"attacco,omitempty"`
 }
@@ -329,6 +330,7 @@ type vistaRete struct {
 	Legami      []*legame           `json:"legami"`
 	Tutto       bool                `json:"tutto"`
 	Proxmox     []*proxmoxLetto     `json:"proxmox,omitempty"`
+	Dominio     []*dominioLetto     `json:"dominio,omitempty"`
 	Persi       int                 `json:"persi"`
 	CoppiePerse int                 `json:"coppie_perse"`
 	Percorso    []salto             `json:"percorso"`
@@ -376,6 +378,7 @@ func vista(s *dati) *vistaRete {
 	a.porteAperte()
 	a.aFondo()
 	px := a.proxmox()
+	dom := a.dominio()
 	prot := a.protocolli()
 	a.descriviReti()
 
@@ -390,6 +393,7 @@ func vista(s *dati) *vistaRete {
 	a.occupazione()
 	v.Avvisi = append(a.avvisi(), a.avvisiSwitch(v.Switch, v.Cavi)...)
 	v.Proxmox, v.Avvisi = px, append(v.Avvisi, a.avvisiProxmox(px)...)
+	v.Dominio, v.Avvisi = dom, append(v.Avvisi, avvisiDominio(dom)...)
 	for _, k := range a.reti.chiavi {
 		v.Reti = append(v.Reti, a.reti.m[k])
 	}

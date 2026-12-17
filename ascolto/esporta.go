@@ -78,7 +78,7 @@ func csvInventario(v *vistaRete) []byte {
 		const f = "02/01/2006 15:04:05"
 		out = append(out, []string{elencoVlan([]int{d.Vlan}), strings.Join(d.IP, " "), d.Mac, d.Nome, d.Tipo, d.TipoDa, d.Prod, strings.Join(d.Ruoli, ", "),
 			strings.Join(off, ", "), strings.Join(det, " | "), strings.Join(d.Proto, ", "), quando(d.Primo, f), quando(d.Ultimo, f), d.comeTrovato(), d.elencoPorte(), d.dove(0), d.dove(1), strings.Join(d.Info.di("modello"), ", "),
-			cmp.Or(d.datoAFondo("Operating system"), d.sistemaPx()), d.datoAFondo("Domain"), d.AFondo.elencoProblemi()})
+			cmp.Or(d.datoAFondo("Operating system"), d.sistemaPx(), d.sistemaAD()), d.datoAFondo("Domain"), d.AFondo.elencoProblemi()})
 	}
 	return tabellaCSV(out)
 }
@@ -364,6 +364,10 @@ func report(v *vistaRete, svg string, pagine []string) string {
 			tab(t.titoli, t.righe)
 		}
 	}
+	for _, t := range tabelleAD(v.Dominio) {
+		p("<h2>Active Directory: %s</h2>", e(t.nome))
+		tab(t.titoli, t.righe)
+	}
 	for _, s := range pagine {
 		p(`<div class="mappa" style="break-before:page;break-after:auto">%s</div>`, s)
 	}
@@ -509,6 +513,9 @@ func (s *sessione) esporta(x disegni) (map[string]any, error) {
 		for _, t := range tabellePx(v) {
 			file[t.file] = tabellaCSV(append([][]string{t.titoli}, t.righe...))
 		}
+	}
+	for _, t := range tabelleAD(v.Dominio) {
+		file[t.file] = tabellaCSV(append([][]string{t.titoli}, t.righe...))
 	}
 	if x.Drawio != "" { // ogni volta un file nuovo: quello di prima può essere già stato sistemato a mano
 		file["network "+time.Now().Format("2006-01-02 15.04.05")+".drawio"] = []byte(x.Drawio)
