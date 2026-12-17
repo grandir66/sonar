@@ -105,6 +105,13 @@ func dominioFinto() *grezzoAD {
 	for _, r := range [][2]string{{"Minimum password length", "7 characters"}, {"Accounts are locked", "never"}, {"Passwords expire after", "180 days"}} {
 		g.regola(r[0], r[1])
 	}
+	u := func(n int64) *int64 { return &n }
+	acceso := true
+	tutto := []string{"0CCE9235=Success", "0CCE9237=Success and Failure", "0CCE923B=Success", "0CCE923C=Success", "0CCE9215=Success and Failure", "0CCE923F=Failure", "0CCE9242=Failure"}
+	g.Controller[0].Dentro = &dentroAD{Sistema: "Windows Server 2022 Standard", Build: "20348", Ubr: "4529", Agg: "2026-12-09", Ldap: u(1), Lm: u(5), Smb: u(1), Stampa: &acceso, Audit: tutto, Sysvol: true, File: []string{`\example.local\Policies\{AAAA1111-0000-0000-0000-000000000001}\Machine\Preferences\Groups\Groups.xml`}}
+	g.Controller[1].Dentro = &dentroAD{Sistema: "Windows Server 2019 Standard", Build: "17763", Ubr: "7314", Agg: "2026-05-17", Smb: u(1), Stampa: &acceso, Audit: append([]string{"0CCE9215=Nessun controllo", "0CCE9237=Nessun controllo"}, tutto[0], tutto[2], tutto[3], tutto[5], tutto[6]), Sysvol: true}
+	g.Controller = append(g.Controller, controllerAD{Nome: "DC-03", IP: "10.10.60.11", Sistema: "Windows Server 2022 Standard", Sede: "Branch", Cert: "yes", Accessi: "read", Dentro: &dentroAD{Errore: errChiusaWinRM.Error()}})
+	g.Criteri[1].strada = `\\example.local\sysvol\example.local\Policies\{aaaa1111-0000-0000-0000-000000000001}`
 	gr := func(nome, sid string, membri ...string) {
 		x := &gruppoAD{Nome: nome, Tipo: "security", Cartella: "Users", oggettoAD: oggettoAD{dn: "cn=" + strings.ToLower(nome) + ",cn=users,dc=example,dc=local", sid: sid}}
 		for _, m := range membri {
@@ -158,12 +165,12 @@ func TestAmministratori(t *testing.T) {
 		id[p.ID] = p.N
 	}
 	for k, n := range map[string]int{"admin-unused": 3, "kerberoast": 2, "password-not-required": 1, "krbtgt": 1, "unconstrained-delegation": 1, "dcsync": 1, "password-in-text": 1, "dns-insecure": 1, "no-ldaps": 1,
-		"domain-admins-count": 7, "admin-nested": 4, "protected-users-empty": 6, "dnsadmins": 1, "schema-admins": 1, "enterprise-admins": 1, "admin-disabled": 1, "machine-quota": 1, "recycle-bin": 1, "dangerous-acl": 1} {
+		"domain-admins-count": 7, "admin-nested": 4, "protected-users-empty": 6, "dnsadmins": 1, "schema-admins": 1, "enterprise-admins": 1, "admin-disabled": 1, "sysvol-passwords": 1, "dc-updates": 1, "ntlmv1": 1, "ldap-signing": 2, "ldap-channel-binding": 2, "dc-spooler": 2, "dc-audit": 1, "dc-not-read": 1, "machine-quota": 1, "recycle-bin": 1, "dangerous-acl": 1} {
 		if id[k] != n {
 			t.Errorf("%s: %d invece di %d", k, id[k], n)
 		}
 	}
-	for _, k := range []string{"guest", "sites", "no-pso", "sysvol", "reversible", "adminsdholder", "pre-windows-2000", "admin-computer"} {
+	for _, k := range []string{"guest", "sites", "no-pso", "sysvol", "reversible", "adminsdholder", "pre-windows-2000", "admin-computer", "smb-signing", "wdigest", "dc-updates-unknown"} {
 		if _, si := id[k]; si {
 			t.Error(k, "segnalato senza motivo")
 		}

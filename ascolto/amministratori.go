@@ -695,6 +695,7 @@ func (g *grezzoAD) problemi() {
 		}
 	}
 	elenco("no-ldaps", 'a', 15, 2, "Controllers without a certificate: programs that use LDAP may send passwords in clear", chiaro, "Give them a certificate, then move the programs to port 636")
+	g.problemiDentro(elenco)
 	if g.sedi == 0 || g.reti == 0 {
 		p("sites", 'a', 10, 1, "Sites or networks not declared in the domain", nil, 1, "Declare them in Sites and Services")
 	}
@@ -958,6 +959,17 @@ func tabelleAD(l []*dominioLetto) []tabellaPx {
 		riga(2, "Functional level", d.Livello, "")
 		for _, k := range d.Controller {
 			riga(2, "Controller", k.Nome, strings.Join(slices.DeleteFunc([]string{k.IP, k.Sistema, k.Sede, strings.Join(k.Ruoli, ", "), "certificate: " + k.Cert}, func(x string) bool { return x == "" }), "; "))
+			if k.Dentro != nil && k.Dentro.Errore != "" {
+				riga(2, "Inside "+k.Nome, "Not read", k.Dentro.Errore)
+			} else if k.Dentro != nil {
+				for _, v := range k.Dentro.Voci {
+					t := v.Valore
+					if v.Male {
+						t += " (should be: " + v.Giusto + ")"
+					}
+					riga(2, "Inside "+k.Nome, v.Cosa, t)
+				}
+			}
 		}
 		for _, r := range d.Regole {
 			riga(2, "Rule", r.Cosa, r.Valore)

@@ -83,14 +83,15 @@ type oggettoAD struct {
 }
 
 type controllerAD struct {
-	Nome    string   `json:"nome"`
-	IP      string   `json:"ip,omitempty"`
-	Sistema string   `json:"sistema,omitempty"`
-	Sede    string   `json:"sede,omitempty"`
-	Ruoli   []string `json:"ruoli,omitempty"`
-	Lettura bool     `json:"sola_lettura,omitempty"`
-	Cert    string   `json:"certificato"` // yes, no, not known
-	Accessi string   `json:"accessi"`     // come è andata la lettura degli ultimi accessi
+	Nome    string    `json:"nome"`
+	IP      string    `json:"ip,omitempty"`
+	Sistema string    `json:"sistema,omitempty"`
+	Sede    string    `json:"sede,omitempty"`
+	Ruoli   []string  `json:"ruoli,omitempty"`
+	Lettura bool      `json:"sola_lettura,omitempty"`
+	Cert    string    `json:"certificato"`      // yes, no, not known
+	Accessi string    `json:"accessi"`          // come è andata la lettura degli ultimi accessi
+	Dentro  *dentroAD `json:"dentro,omitempty"` // solo se chiesto
 }
 
 type coppiaAD struct {
@@ -1306,12 +1307,16 @@ func (s *sessione) leggiDominio(q domandaPx) error {
 	if ut == "" || q.Password == "" { // con la password vuota un controller fa entrare come anonimo
 		return errors.New("enter user and password")
 	}
+	con := "LDAP, read only"
+	if q.Dentro {
+		con += ", and remote management"
+	}
 	s.Lock()
 	defer s.Unlock()
 	if err := s.prontoPerPx(); err != nil {
 		return err
 	}
-	s.comincia(controllo{Cosa: "Read Active Directory", Dove: h, Con: "LDAP, read only", Quanti: 13}, func(ctx context.Context, a *attivita, st *stato) error {
+	s.comincia(controllo{Cosa: "Read Active Directory", Dove: h, Con: con, Quanti: 13}, func(ctx context.Context, a *attivita, st *stato) error {
 		c, err := apriLDAP(ctx, h, q.Tls)
 		if err != nil {
 			return err
@@ -1343,6 +1348,9 @@ func (s *sessione) leggiDominio(q domandaPx) error {
 		}
 		s.Lock()
 		a.Quanti = 12 + max(len(g.Controller), 1)
+		if q.Dentro {
+			a.Quanti += len(g.Controller)
+		}
 		s.Unlock()
 		g.chiLegge = ut
 		if _, n, si := strings.Cut(ut, `\`); si {
@@ -1354,6 +1362,12 @@ func (s *sessione) leggiDominio(q domandaPx) error {
 			return err
 		}
 		g.Ora, g.Indirizzo = float64(time.Now().Unix()), h
+		if q.Dentro {
+			g.dentroTutti(ctx, ut, q.Password, passo)
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
 		out := g.concludi()
 		st.Lock()
 		st.segna(out.Ora)

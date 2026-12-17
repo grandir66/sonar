@@ -690,6 +690,7 @@ func (p *proxmoxLetto) trovaProblemi() {
 
 type domandaPx struct {
 	Indirizzo, Utente, Password string
+	Dentro                      bool // solo Active Directory: anche dentro i controller
 	impronte
 }
 
