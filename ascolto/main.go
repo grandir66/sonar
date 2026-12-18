@@ -371,6 +371,10 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 			return nil, err
 		}
 		return s.confronta(x.Con)
+	case "/api/novita":
+		return cercaNovita()
+	case "/api/aggiorna":
+		return installaNovita()
 	case "/api/basta":
 		s.fermaControllo()
 		return nil, nil
@@ -434,7 +438,7 @@ func gestore(s *sessione, gettone string) http.Handler {
 		case "/":
 			rispondi(w, 200, "text/html; charset=utf-8", pagina)
 		case "/api/porte":
-			rispondiJSON(w, 200, map[string]any{"porte": porte(), "tipi": nomiTipi, "senza_password": senzaPassword(), "nmap": trova("nmap") != ""})
+			rispondiJSON(w, 200, map[string]any{"porte": porte(), "tipi": nomiTipi, "sonar": versioneSonar, "senza_password": senzaPassword(), "nmap": trova("nmap") != ""})
 		case "/api/rete":
 			rispondiJSON(w, 200, s.daCercare(r.URL.Query().Get("porta")))
 		case "/api/stato":
