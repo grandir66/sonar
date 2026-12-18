@@ -467,6 +467,7 @@ func drawioBuono(s string) bool {
 
 type disegni struct {
 	Svg, Svg2, Png, Png2 string
+	Svg3, Png3           string // il diagramma, se c'è
 	Pagine               []string
 	Drawio               string
 }
@@ -475,7 +476,7 @@ type disegni struct {
 var reDisegnoCattivo = regexp.MustCompile(`(?i)<\s*(script|foreignObject|a|iframe|image|use)\b|<[^>]*\son\w+\s*=`)
 
 func (s *sessione) esporta(x disegni) (map[string]any, error) {
-	for _, q := range append([]string{x.Svg, x.Svg2}, x.Pagine...) {
+	for _, q := range append([]string{x.Svg, x.Svg2, x.Svg3}, x.Pagine...) {
 		if reDisegnoCattivo.MatchString(q) {
 			return nil, errors.New("invalid drawing")
 		}
@@ -506,9 +507,18 @@ func (s *sessione) esporta(x disegni) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	var png3 []byte
+	if _, b, _ := strings.Cut(x.Png3, ","); b != "" && x.Svg3 != "" {
+		if png3, err = base64.StdEncoding.DecodeString(b); err != nil {
+			return nil, errors.New("invalid image")
+		}
+	}
 	file := map[string][]byte{
 		"map.png": png[0], "map.svg": []byte(x.Svg), "device-map.png": png[1], "device-map.svg": []byte(x.Svg2),
 		"connections.csv": csvLegami(v), "inventory.csv": csvInventario(v), "products.csv": tabellaCSV(righeProdotti(v.Inventario)), "report.html": []byte(report(v, x.Svg, x.Pagine[:min(len(x.Pagine), 200)])),
+	}
+	if png3 != nil {
+		file["diagram.png"], file["diagram.svg"] = png3, []byte(x.Svg3)
 	}
 	if len(v.Switch) > 0 {
 		r := [][]string{titoliPorte}
