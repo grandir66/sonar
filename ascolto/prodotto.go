@@ -733,6 +733,19 @@ func (a *analisi) inventario(px []*proxmoxLetto) (righe []voceInventario, casual
 	}
 	nodo := func(i int, n string) string { return "nodo " + strconv.Itoa(i) + "|" + n }
 	chiave := map[string]string{} // apparato → gruppo
+	// righe riunite a mano dall'inventario: stanno nel disegno della sessione, come elenchi di apparati
+	var dis struct {
+		Inv [][]string `json:"inv"`
+	}
+	_ = json.Unmarshal(a.S.Disegno, &dis)
+	mano := map[string]string{}
+	for _, u := range dis.Inv {
+		if len(u) > 1 && len(u) <= 200 {
+			for _, id := range u {
+				mano[id] = "mano " + u[0]
+			}
+		}
+	}
 	for _, d := range a.disp {
 		if d.Mac == "" || d.virtuale() {
 			continue
@@ -740,6 +753,9 @@ func (a *analisi) inventario(px []*proxmoxLetto) (righe []voceInventario, casual
 		k := cmp.Or(di[d.Mac], d.Mac)
 		if d.Px != nil && d.Px.Nodo != "" {
 			k = nodo(d.Px.Px, d.Px.Nodo)
+		}
+		if m := mano[d.ID]; m != "" {
+			k = m
 		}
 		f := a.fonti(d)
 		if d.Prod == "local or random MAC" && di[d.Mac] == "" && riunisci(f).Modello == "" {
