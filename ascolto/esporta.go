@@ -61,7 +61,7 @@ func perIndirizzo(a, b *dispositivo) int {
 }
 
 func csvInventario(v *vistaRete) []byte {
-	out := [][]string{{"VLAN", "IP", "MAC", "Name", "Type", "Evidence", "Vendor", "Roles", "Offers", "Details", "Protocols", "First seen", "Last seen", "Found by", "Open ports", "Switch", "Switch port", "Model", "Operating system", "Domain", "Problems found", "Manufacturer", "Product model", "Serial", "Firmware"}}
+	out := [][]string{{"VLAN", "IP", "MAC", "Name", "Type", "Evidence", "Vendor", "Roles", "Offers", "Details", "Protocols", "First seen", "Last seen", "Found by", "Open ports", "Switch", "Switch port", "Model", "Operating system", "Domain", "Problems found", "Manufacturer", "Product model", "Serial", "Firmware", "Runs on", "Active Directory domain", "Last sign-in", "To check"}}
 	l := slices.Clone(v.Dispositivi)
 	slices.SortStableFunc(l, func(a, b *dispositivo) int { return cmp.Or(ordineVlan(a.Vlan)-ordineVlan(b.Vlan), perIndirizzo(a, b)) })
 	for _, d := range l {
@@ -79,7 +79,7 @@ func csvInventario(v *vistaRete) []byte {
 		pr := cmp.Or(d.Prodotto, &prodotto{})
 		out = append(out, []string{elencoVlan([]int{d.Vlan}), strings.Join(d.IP, " "), d.Mac, d.Nome, d.Tipo, d.TipoDa, d.Prod, strings.Join(d.Ruoli, ", "),
 			strings.Join(off, ", "), strings.Join(det, " | "), strings.Join(d.Proto, ", "), quando(d.Primo, f), quando(d.Ultimo, f), d.comeTrovato(), d.elencoPorte(), d.dove(0), d.dove(1), strings.Join(d.Info.di("modello"), ", "),
-			cmp.Or(d.datoAFondo("Operating system"), d.sistemaPx(), d.sistemaAD()), d.datoAFondo("Domain"), d.AFondo.elencoProblemi(), pr.Marca, pr.Modello, pr.Seriale, pr.Firmware})
+			cmp.Or(d.sunto().Sistema, d.sistemaPx(), d.sistemaAD()), d.datoAFondo("Domain"), d.AFondo.elencoProblemi(), pr.Marca, pr.Modello, pr.Seriale, pr.Firmware, d.sunto().Host, d.sunto().Dominio, quando(d.sunto().Accesso, "02/01/2006"), d.sunto().Male})
 	}
 	return tabellaCSV(out)
 }

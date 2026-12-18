@@ -220,6 +220,7 @@ type dispositivo struct {
 	Tabella  float64             `json:"tabella,omitempty"`
 	Attacco  *attacco            `json:"attacco,omitempty"`
 	Prodotto *prodotto           `json:"prodotto,omitempty"`
+	Sunto    *sunto              `json:"sunto,omitempty"`
 }
 
 // chi: come chiamarlo in una frase.
@@ -382,6 +383,7 @@ func vista(s *dati) *vistaRete {
 	a.aFondo()
 	px := a.proxmox()
 	dom := a.dominio()
+	a.sunti(px, dom)
 	prot := a.protocolli()
 	a.descriviReti()
 

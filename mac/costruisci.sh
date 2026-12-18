@@ -24,7 +24,7 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Sonar</string><key>CFBundleIdentifier</key><string>io.github.grandir66.sonar</string>
 <key>CFBundleExecutable</key><string>sonar</string><key>CFBundleIconFile</key><string>icona</string>
-<key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>0.26.0</string>
+<key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>0.27.0</string>
 <key>NSLocalNetworkUsageDescription</key><string>Used by the scans, only when you start them.</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string><key>NSHighResolutionCapable</key><true/>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
