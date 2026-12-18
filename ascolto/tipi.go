@@ -24,4 +24,4 @@ var regoleTipo = []regolaTipo{
 	{"PCs and laptops", regexp.MustCompile(`(?i)Hewlett|^HP\b|Hon Hai|LCFC|Micro-Star|ASUS|Intel|Compal|Samsung|TP-Link|ASRock|Belkin|Wistron|Quanta|Dell|AzureWave|Lite-?on|Chongqing|Shenzhen CYX|Giga-Byte|Realtek|Elitegroup|Pegatron|Cloud Network|Lenovo|Microsoft`)},
 }
 
-var nomiTipi = []string{"Access points and radios", "Other", "Apple devices", "Industrial automation", "Smartphones", "Virtual machines", "NAS", "PCs and laptops", "Server", "Physical servers", "Printers", "Switches and routers", "Cameras", "Phones", "TVs", "Handheld terminals", "Unknown"}
+var nomiTipi = []string{"Access points and radios", "Other", "Apple devices", "Industrial automation", "Smartphones", "Virtual machines", "NAS", "PCs and laptops", "Server", "Physical servers", "Printers", "Switches and routers", "Firewalls", "Cameras", "Phones", "TVs", "Handheld terminals", "Unknown"}
