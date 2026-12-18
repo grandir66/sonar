@@ -18,7 +18,7 @@ func TestWindowsVero(t *testing.T) {
 	gw := gatewayLocale(p)
 	t.Log("gateway:", gw)
 	s := nuovaSessione(t.TempDir())
-	if err := s.avvia(p, 0, etichetta{Cliente: "prova"}, true); err != nil {
+	if err := s.avvia(p, 0, etichetta{Cliente: "prova"}, true, false); err != nil {
 		t.Fatal(err)
 	}
 	io, _, err := reteDi(p)

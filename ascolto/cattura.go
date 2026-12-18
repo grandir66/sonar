@@ -455,7 +455,8 @@ func (s *sessione) scrivi() (string, error) {
 	return f, os.Rename(f+".tmp", f)
 }
 
-func (s *sessione) avvia(p string, minuti int, di etichetta, tutto bool) error {
+// continua: l'ascolto si aggiunge alla sessione che c'è (anche una riaperta) invece di cominciarne una vuota.
+func (s *sessione) avvia(p string, minuti int, di etichetta, tutto, continua bool) error {
 	s.Lock()
 	defer s.Unlock()
 	if s.vivo() {
@@ -490,11 +491,22 @@ func (s *sessione) avvia(p string, minuti int, di etichetta, tutto bool) error {
 	st.S.Tutto = tutto
 	st.S.Gateway = gatewayLocale(p)
 	st.S.Mio = macDi(p)
+	dir, origine := "", ""
+	if continua {
+		s.stato.Lock()
+		if s.stato.S.Mac.n() > 0 {
+			st, dir, origine = s.stato, s.dir, s.origine
+			if st.S.Mio == "" {
+				st.S.Mio = macDi(p)
+			}
+		}
+		s.stato.Unlock()
+	}
 	c, err := avviaCattura(p, fl, quanto, senzaPassword())
 	if err != nil {
 		return err
 	}
-	s.stato, s.dir, s.origine, s.porta, s.errore, s.cat, s.numero = st, "", "", p, "", c, s.numero+1
+	s.stato, s.dir, s.origine, s.porta, s.errore, s.cat, s.numero = st, dir, origine, p, "", c, s.numero+1
 	s.avviata, s.fine = time.Now(), time.Time{}
 	if minuti > 0 {
 		s.fine = s.avviata.Add(time.Duration(minuti) * time.Minute)

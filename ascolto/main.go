@@ -167,15 +167,16 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 	case "/api/avvia":
 		var x struct {
 			etichetta
-			Porta  string
-			Minuti json.Number
-			Tutto  bool
+			Porta    string
+			Minuti   json.Number
+			Tutto    bool
+			Continua bool
 		}
 		if err := leggi(&x); err != nil {
 			return nil, err
 		}
 		m, _ := x.Minuti.Int64()
-		return nil, s.avvia(x.Porta, int(max(0, min(m, 60*24*365))), x.etichetta, x.Tutto)
+		return nil, s.avvia(x.Porta, int(max(0, min(m, 60*24*365))), x.etichetta, x.Tutto, x.Continua)
 	case "/api/ferma":
 		s.ferma()
 		return nil, nil
