@@ -106,6 +106,20 @@ type correzioneChiesta struct {
 	Rete            *string
 }
 
+// disegna: la disposizione della mappa decisa a mano. Per il motore è un pezzo di JSON da tenere con la sessione.
+func (s *sessione) disegna(b []byte) error {
+	if len(b) > 400000 || len(b) < 2 || b[0] != '{' || !json.Valid(b) {
+		return errors.New("unreadable layout")
+	}
+	s.Lock()
+	defer s.Unlock()
+	s.stato.Lock()
+	defer s.stato.Unlock()
+	s.stato.S.Disegno = slices.Clone(b)
+	s.giro++
+	return nil
+}
+
 func (s *sessione) correggi(x correzioneChiesta) error {
 	s.Lock()
 	defer s.Unlock()
@@ -361,6 +375,8 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 		return nil, nil
 	case "/api/percorso":
 		return nil, s.percorso()
+	case "/api/disegno":
+		return nil, s.disegna(b)
 	case "/api/correggi":
 		var x correzioneChiesta
 		if err := leggi(&x); err != nil {

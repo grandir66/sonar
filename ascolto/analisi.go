@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"cmp"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -328,6 +329,7 @@ type vistaRete struct {
 	MacDistinti int                 `json:"mac_distinti"`
 	Vlan        []conta             `json:"vlan"`
 	Dispositivi []*dispositivo      `json:"dispositivi"`
+	Disegno     json.RawMessage     `json:"disegno,omitempty"`
 	NonSentiti  []*dispositivo      `json:"non_sentiti"`
 	Reti        []*rete             `json:"reti"`
 	Router      []router            `json:"router"`
@@ -398,6 +400,7 @@ func vista(s *dati) *vistaRete {
 	if s.Fine != nil {
 		v.Ora = *s.Fine
 	}
+	v.Disegno = s.Disegno
 	v.Switch, v.Cavi = a.cablaggio()
 	a.occupazione()
 	v.Inventario, v.SenzaNome = a.inventario(px)

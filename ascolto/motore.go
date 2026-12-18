@@ -116,17 +116,19 @@ func (s *dati) chiamata() string {
 // dati è ciò che si salva nel file della sessione.
 type dati struct {
 	etichetta
-	Versione    int                             `json:"versione_file"`
-	Titolo      string                          `json:"titolo"`
-	Inizio      *float64                        `json:"inizio"`
-	Fine        *float64                        `json:"fine"`
-	Mac         *ordinata[*record]              `json:"mac"`
-	Cercati     *ordinata[*cercato]             `json:"cercati"`
-	Vlan        *ordinata[int]                  `json:"vlan"`
-	Eventi      []evento                        `json:"eventi"`
-	Vicini      *ordinata[*ordinata[string]]    `json:"vicini"`
-	Stp         *ordinata[*alberoSTP]           `json:"stp"`
-	Correzioni  *ordinata[correzione]           `json:"correzioni"`
+	Versione   int                          `json:"versione_file"`
+	Titolo     string                       `json:"titolo"`
+	Inizio     *float64                     `json:"inizio"`
+	Fine       *float64                     `json:"fine"`
+	Mac        *ordinata[*record]           `json:"mac"`
+	Cercati    *ordinata[*cercato]          `json:"cercati"`
+	Vlan       *ordinata[int]               `json:"vlan"`
+	Eventi     []evento                     `json:"eventi"`
+	Vicini     *ordinata[*ordinata[string]] `json:"vicini"`
+	Stp        *ordinata[*alberoSTP]        `json:"stp"`
+	Correzioni *ordinata[correzione]        `json:"correzioni"`
+	// la mappa sistemata a mano (nascosti, posti, host): la scrive e la legge solo la pagina
+	Disegno     json.RawMessage                 `json:"disegno,omitempty"`
 	Prodotti    *ordinata[map[string]*prodotto] `json:"prodotti,omitempty"` // MAC → da dove viene → etichetta
 	NomiReti    *ordinata[string]               `json:"nomi_reti"`
 	Percorso    []salto                         `json:"percorso"`
