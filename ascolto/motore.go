@@ -145,7 +145,23 @@ type dati struct {
 	Proxmox     *ordinata[*proxmoxLetto]        `json:"proxmox,omitempty"`         // primo nodo|nome → ultima lettura
 	Dominio     *ordinata[*dominioLetto]        `json:"dominio,omitempty"`         // nome del dominio → ultima lettura
 	Controlli   []controllo                     `json:"controlli,omitempty"`
+	Agenti      []esitoAgente                   `json:"agenti,omitempty"` // installazioni fatte sui computer
 	Switch      *ordinata[*switchLetto]         `json:"switch,omitempty"`
+}
+
+// esitoAgente: che cosa è successo su un computer quando gli si sono installati gli agenti.
+type esitoAgente struct {
+	Ora      float64 `json:"ora"`
+	Id       string  `json:"id"`
+	Nome     string  `json:"nome"`
+	Ip       string  `json:"ip"`
+	Sistema  string  `json:"sistema,omitempty"`
+	Via      string  `json:"via,omitempty"`
+	Wazuh    string  `json:"wazuh,omitempty"`
+	Eset     string  `json:"eset,omitempty"`
+	Sysmon   string  `json:"sysmon,omitempty"`
+	Errore   string  `json:"errore,omitempty"`
+	Impronta string  `json:"impronta,omitempty"` // di ssh: chi ha risposto
 }
 
 // completa mette al loro posto le parti che un file vecchio non ha.

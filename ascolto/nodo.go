@@ -174,6 +174,10 @@ type accessoSSH struct {
 
 // esegui manda uno script alla shell del server e ne restituisce l'uscita.
 func (a accessoSSH) esegui(ctx context.Context, script string) (string, error) {
+	return a.eseguiPer(ctx, script, 4*time.Minute)
+}
+
+func (a accessoSSH) eseguiPer(ctx context.Context, script string, tempo time.Duration) (string, error) {
 	prog := trova("ssh")
 	if prog == "" {
 		return "", errors.New("the ssh program is not on this computer")
@@ -201,7 +205,7 @@ func (a accessoSSH) esegui(ctx context.Context, script string) (string, error) {
 		return "", err
 	}
 	defer ritira()
-	ctx, basta := context.WithTimeout(ctx, 4*time.Minute)
+	ctx, basta := context.WithTimeout(ctx, tempo)
 	defer basta()
 	tipo, _, _ := strings.Cut(strings.TrimPrefix(a.chiavi, nomeSSH+" "), " ")
 	alg := map[string]string{"ssh-rsa": "rsa-sha2-512,rsa-sha2-256"}[tipo]

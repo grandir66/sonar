@@ -347,6 +347,7 @@ type vistaRete struct {
 	Avvisi      []avviso            `json:"avvisi"`
 	Eventi      []evento            `json:"eventi"`
 	Controlli   []controllo         `json:"controlli"`
+	Agenti      []esitoAgente       `json:"agenti,omitempty"`
 	Switch      []switchVisto       `json:"switch"`
 	Cavi        []cavo              `json:"cavi"`
 }
@@ -396,7 +397,7 @@ func vista(s *dati) *vistaRete {
 	v := &vistaRete{Titolo: s.chiamata(), Cliente: s.Cliente, Sede: s.Sede, Inizio: s.Inizio, Pacchetti: s.Pacchetti, Illeggibili: s.Illeggibili, Vlan: []conta{},
 		Dispositivi: a.disp, Router: a.router(rout), Vicini: []*ordinata[string]{}, Stp: []vicinoSTP{}, Protocolli: prot,
 		Servizi: a.servizi[:min(len(a.servizi), 400)], Legami: []*legame{}, Tutto: s.Tutto, Persi: s.Persi, CoppiePerse: s.CoppiePerse,
-		Percorso: slices.Clone(s.Percorso), Reti: []*rete{}, Controlli: append([]controllo{}, s.Controlli...)}
+		Percorso: slices.Clone(s.Percorso), Reti: []*rete{}, Controlli: append([]controllo{}, s.Controlli...), Agenti: slices.Clone(s.Agenti)}
 	if s.Fine != nil {
 		v.Ora = *s.Fine
 	}

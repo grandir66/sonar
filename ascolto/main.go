@@ -28,6 +28,11 @@ var pagina []byte
 // marchio: logo facoltativo di chi costruisce la sua copia (web/marchio.png, vedi il tag «marchio»). Vuoto: non si vede niente.
 var marchio []byte
 
+// agenti: l'installazione degli agenti sui computer, che c'è solo in chi costruisce la copia col suo marchio.
+var (
+	agenti func(s *sessione, r *http.Request, b []byte) (any, error)
+)
+
 func init() {
 	if len(marchio) > 0 {
 		pagina = bytes.Replace(pagina, []byte("<!--marchio-->"), []byte(`<img alt="" src="data:image/png;base64,`+base64.StdEncoding.EncodeToString(marchio)+`">`), 1)
@@ -146,6 +151,9 @@ func (s *sessione) comando(r *http.Request) (any, error) {
 	b, err := io.ReadAll(r.Body)
 	if err != nil {
 		return nil, err
+	}
+	if agenti != nil && strings.HasPrefix(r.URL.Path, "/api/agenti") {
+		return agenti(s, r, b)
 	}
 	if r.URL.Path == "/api/apri" {
 		n := r.URL.Query().Get("nome")
@@ -438,7 +446,7 @@ func gestore(s *sessione, gettone string) http.Handler {
 		case "/":
 			rispondi(w, 200, "text/html; charset=utf-8", pagina)
 		case "/api/porte":
-			rispondiJSON(w, 200, map[string]any{"porte": porte(), "tipi": nomiTipi, "sonar": versioneSonar, "senza_password": senzaPassword(), "nmap": trova("nmap") != ""})
+			rispondiJSON(w, 200, map[string]any{"porte": porte(), "tipi": nomiTipi, "sonar": versioneSonar, "agenti": agenti != nil, "senza_password": senzaPassword(), "nmap": trova("nmap") != ""})
 		case "/api/rete":
 			rispondiJSON(w, 200, s.daCercare(r.URL.Query().Get("porta")))
 		case "/api/stato":
