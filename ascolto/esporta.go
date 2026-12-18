@@ -62,7 +62,7 @@ func perIndirizzo(a, b *dispositivo) int {
 
 func csvInventario(v *vistaRete) []byte {
 	out := [][]string{{"VLAN", "IP", "MAC", "Name", "Type", "Evidence", "Vendor", "Roles", "Offers", "Details", "Protocols", "First seen", "Last seen", "Found by", "Open ports", "Switch", "Switch port", "Model", "Operating system", "Domain", "Problems found", "Manufacturer", "Product model", "Serial", "Firmware", "Runs on", "Active Directory domain", "Last sign-in", "To check"}}
-	l := slices.Clone(v.Dispositivi)
+	l := append(slices.Clone(v.Dispositivi), v.NonSentiti...)
 	slices.SortStableFunc(l, func(a, b *dispositivo) int { return cmp.Or(ordineVlan(a.Vlan)-ordineVlan(b.Vlan), perIndirizzo(a, b)) })
 	for _, d := range l {
 		var det, off []string
@@ -85,6 +85,9 @@ func csvInventario(v *vistaRete) []byte {
 }
 
 func (d *dispositivo) comeTrovato() string {
+	if d.Dichiarato != "" {
+		return strings.TrimSuffix("not heard, from "+d.Dichiarato+": "+d.Nota, ": ")
+	}
 	if d.N == 0 && d.Cercato > 0 {
 		return "searching"
 	}

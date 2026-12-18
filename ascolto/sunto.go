@@ -21,8 +21,8 @@ type sunto struct {
 	Male      string  `json:"male,omitempty"`
 }
 
-func (a *analisi) sunti(px []*proxmoxLetto, dom []*dominioLetto) {
-	for _, d := range a.disp {
+func sunti(l []*dispositivo, px []*proxmoxLetto, dom []*dominioLetto) {
+	for _, d := range l {
 		s := sunto{}
 		if d.AFondo != nil && d.AFondo.Sistema != "" {
 			s.Sistema, s.SistemaDa = d.AFondo.Sistema, "Deep scan"

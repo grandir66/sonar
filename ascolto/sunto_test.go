@@ -14,7 +14,7 @@ func TestSunti(t *testing.T) {
 		{ID: "b", Ad: &postoAD{0, "OLD", true, "Windows 10"}},
 		{ID: "c", Ad: &postoAD{0, "FORSE", false, "Windows 11"}}, // legato solo per indirizzo: non si riporta
 		{ID: "d"}}}
-	a.sunti(px, dom)
+	sunti(a.disp, px, dom)
 	s := a.disp[0].sunto()
 	if s.Sistema != "Windows Server 2022" || s.SistemaDa != "Active Directory" || s.Host != "ESX-01" || !s.Virtuale || s.Dominio != "example.local" || s.Male != "" {
 		t.Errorf("%+v", s)

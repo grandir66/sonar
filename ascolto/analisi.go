@@ -221,6 +221,9 @@ type dispositivo struct {
 	Attacco  *attacco            `json:"attacco,omitempty"`
 	Prodotto *prodotto           `json:"prodotto,omitempty"`
 	Sunto    *sunto              `json:"sunto,omitempty"`
+	// mai sentito in rete: chi lo dichiara (VMware, Proxmox, Active Directory) e in che stato
+	Dichiarato string `json:"dichiarato,omitempty"`
+	Nota       string `json:"nota,omitempty"`
 }
 
 // chi: come chiamarlo in una frase.
@@ -325,6 +328,7 @@ type vistaRete struct {
 	MacDistinti int                 `json:"mac_distinti"`
 	Vlan        []conta             `json:"vlan"`
 	Dispositivi []*dispositivo      `json:"dispositivi"`
+	NonSentiti  []*dispositivo      `json:"non_sentiti"`
 	Reti        []*rete             `json:"reti"`
 	Router      []router            `json:"router"`
 	Vicini      []*ordinata[string] `json:"vicini"`
@@ -383,7 +387,7 @@ func vista(s *dati) *vistaRete {
 	a.aFondo()
 	px := a.proxmox()
 	dom := a.dominio()
-	a.sunti(px, dom)
+	sunti(a.disp, px, dom)
 	prot := a.protocolli()
 	a.descriviReti()
 
@@ -439,6 +443,8 @@ func vista(s *dati) *vistaRete {
 	}
 	v.Eventi = append([]evento{}, s.Eventi[max(0, len(s.Eventi)-60):]...)
 	slices.Reverse(v.Eventi)
+	v.NonSentiti = a.dichiarati(px, dom)
+	sunti(v.NonSentiti, px, dom)
 	return v
 }
 
