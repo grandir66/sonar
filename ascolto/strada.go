@@ -83,7 +83,9 @@ func trovaStrada(ctx context.Context, indirizzo, com string) (*snmp, error) {
 			if err != nil {
 				continue
 			}
-			id := rand.Uint32() >> 1
+			id, id1 := rand.Uint32()>>1, rand.Uint32()>>1
+			vecchia := false // ha risposto solo alla versione 1 (certi switch, es. Comware, tengono le community solo lì)
+			c.Write(ber(0x30, berNumero(0), ber(4, []byte(com)), ber(0xa0, berNumero(id1), berNumero(0), berNumero(0), ber(0x30, ber(0x30, berOID("1.3.6.1.2.1.1.1.0"), ber(5))))))
 			c.Write(ber(0x30, berNumero(1), ber(4, []byte(com)), ber(0xa0, berNumero(id), berNumero(0), berNumero(0), ber(0x30, ber(0x30, berOID("1.3.6.1.2.1.1.1.0"), ber(5))))))
 			c.Write(bytes.Clone(saluto))
 			c.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
@@ -93,9 +95,18 @@ func trovaStrada(ctx context.Context, indirizzo, com string) (*snmp, error) {
 					break
 				}
 				if _, err := leggiRisposta(buf[:n:n], id); err == nil {
-					return &snmp{c, com, 2 * time.Second, 25}, nil
+					return &snmp{c, com, 2 * time.Second, 25, false}, nil
+				}
+				if _, err := leggiRisposta(buf[:n:n], id1); err == nil {
+					vecchia = true
+					c.SetReadDeadline(time.Now().Add(300 * time.Millisecond)) // ancora un attimo: se arriva anche la 2c si usa quella
+					continue
 				}
 				acceso = acceso || versioneSNMP(buf[:n:n]) == 3
+			}
+			if vecchia {
+				c.SetReadDeadline(time.Time{})
+				return &snmp{c, com, 2 * time.Second, 25, true}, nil
 			}
 			c.Close()
 		}

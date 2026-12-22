@@ -181,11 +181,18 @@ type snmp struct {
 	com    string
 	attesa time.Duration
 	quante uint32 // valori per volta: si abbassa se l'apparato non ci sta
+	v1     bool   // l'apparato risponde alla community solo in versione 1: niente domande a blocchi
 }
 
 func (s *snmp) chiedi(ctx context.Context, oid string, bulk bool) (*risposta, error) {
 	tipo, a, b := byte(0xa0), uint32(0), uint32(0)
-	if bulk {
+	ver := 1
+	if s.v1 {
+		ver = 0
+		if bulk {
+			tipo = 0xa1 // la versione 1 non ha le domande a blocchi: un valore per volta
+		}
+	} else if bulk {
 		tipo, b = 0xa5, s.quante
 	}
 	buf := make([]byte, 65535)
@@ -194,7 +201,7 @@ func (s *snmp) chiedi(ctx context.Context, oid string, bulk bool) (*risposta, er
 			return nil, ctx.Err()
 		}
 		id := rand.Uint32() >> 1
-		m := ber(0x30, berNumero(1), ber(4, []byte(s.com)), ber(tipo, berNumero(id), berNumero(a), berNumero(b), ber(0x30, ber(0x30, berOID(oid), ber(5)))))
+		m := ber(0x30, berNumero(uint32(ver)), ber(4, []byte(s.com)), ber(tipo, berNumero(id), berNumero(a), berNumero(b), ber(0x30, ber(0x30, berOID(oid), ber(5)))))
 		if _, err := s.c.Write(m); err != nil {
 			return nil, errMuto
 		}
