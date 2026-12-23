@@ -209,6 +209,7 @@ registraDG=()=>{const m=MP(),g=dgB,l=[];for(const n of DGU.N){const q=g.mod&&g.m
 catDG=d=>d.tipo==='Firewalls'?'fw':d.tipo==='Access points and radios'?'ap':ePx(d)||eVm(d)?'hv':d.tipo==='Switches and routers'||V.router.some(r=>r.id===d.id)?(reFW.test((d.nome||'')+' '+(d.prod||'')+' '+(d.sunto&&d.sunto.sistema||''))?'fw':'rt'):/^(Server|Physical servers)$/.test(d.tipo)?'sv':d.tipo==='NAS'?'nas':d.tipo==='Virtual machines'?'vm':'',
 swDi=d=>V.switch.findIndex(x=>x.id===d.id||x.ip&&d.ip.includes(x.ip));
 function nodiDG(){const g=DGS(),S=V.switch,N=[],per={},L=[],fatti=new Set(),ID={},agg=(k,o)=>{if(per[k])return per[k];o.k=k;per[k]=o;N.push(o);return o},ks=S.map(x=>'s:'+(x.id||x.ip||x.nome)),
+ vp=(i,nm)=>{const p=S[i]&&nm&&S[i].porte.find(p=>p.nome===nm);return p?{mb:p.mbit||0,hd:p.duplex==='half'}:{}},
  lega=(a,b,o)=>{if(!a||!b||a===b)return;const k=[a.k,b.k].sort().join('|');if(fatti.has(k))return;fatti.add(k);L.push(Object.assign({a,b},o))};
  S.forEach((x,i)=>agg(ks[i],{c:'sw',sw:i,ds:[],ip:x.ip?[x.ip]:[],t:x.nome||x.ip,nota:x.modello||'',tr:x.annunciato,tipo:'Switches and routers'}));for(const n of N){const x=S[n.sw];if(x&&x.tipoMio)n.c=x.tipoMio}
  /* un router ha un indirizzo per rete, e l'ascolto lo vede come tanti apparati: qui è un oggetto solo (stesso MAC; per router e firewall anche stesso nome) */
@@ -221,9 +222,9 @@ function nodiDG(){const g=DGS(),S=V.switch,N=[],per={},L=[],fatti=new Set(),ID={
  for(const k in g.nuovi)agg(k,{c:g.nuovi[k],nuovo:true,ds:[],ip:[],t:'New object',nota:'',tipo:''});
  for(const u of g.uni){const t=per[u[0]];if(!t)continue;for(const k of u.slice(1)){const n=per[k];if(!n||n===t)continue;t.ds=t.ds.concat(n.ds);for(const i of n.ip)if(!t.ip.includes(i))t.ip.push(i);N.splice(N.indexOf(n),1);per[k]=t;for(const d of n.ds)ID[d.id]=t.k}}
  for(const n of N){n.t0=n.t;n.c0=n.c}
- for(const c of V.cavi)lega(per[ks[c.a]],c.b>=0?per[ks[c.b]]:N.find(n=>n.ds.length&&n.t0===c.nome_b)||agg('n:'+c.nome_b,{c:'sw',ds:[],ip:[],t:c.nome_b,t0:c.nome_b,nota:'not read',tr:true,tipo:'Switches and routers'}),{pa:c.porta_a,pb:c.porta_b,gr:!c.mbit||c.mbit>=1000,tr:c.da[0]==='d'});
+ for(const c of V.cavi)lega(per[ks[c.a]],c.b>=0?per[ks[c.b]]:N.find(n=>n.ds.length&&n.t0===c.nome_b)||agg('n:'+c.nome_b,{c:'sw',ds:[],ip:[],t:c.nome_b,t0:c.nome_b,nota:'not read',tr:true,tipo:'Switches and routers'}),Object.assign(vp(c.a,c.porta_a),c.mbit?{mb:c.mbit}:{},{pa:c.porta_a,pb:c.porta_b,gr:!c.mbit||c.mbit>=1000,tr:c.da[0]==='d'}));
  for(const n of N){if(!n.ds.length)continue;let h=null;for(const d of n.ds){const ho=hostDi(d);h=ho&&N.find(q=>q!==n&&q.ds.some(z=>z.px&&!z.px.vm&&z.px.nodo===ho));if(h)break}if(h){lega(h,n,{log:true});continue}
-  for(const d of n.ds){const a=d.attacco,i=a?S.findIndex(x=>(x.nome||x.ip)===a.switch||x.ip===a.switch):-1;if(i>=0&&per[ks[i]]&&per[ks[i]]!==n){lega(per[ks[i]],n,{pa:a.porta,pb:'',tr:!a.certo});break}}}
+  for(const d of n.ds){const a=d.attacco,i=a?S.findIndex(x=>(x.nome||x.ip)===a.switch||x.ip===a.switch):-1;if(i>=0&&per[ks[i]]&&per[ks[i]]!==n){lega(per[ks[i]],n,Object.assign(vp(i,a.porta),{pa:a.porta,pb:'',tr:!a.certo}));break}}}
  for(const[a,b]of g.fili)lega(per[a],per[b],{mano:true});
  for(const n of N){const m=g.mod[n.k];if(m){if(m.nome)n.t=m.nome;if(m.c)n.c=m.c==='-'?'':m.c;n.info=m.info||'';for(const i of m.ip||[])if(!n.ip.includes(i))n.ip.push(i);if(m.nota)n.nota=m.nota;if(m.pri&&n.ip.includes(m.pri))n.ip=[m.pri].concat(n.ip.filter(i=>i!==m.pri))}n.s=n.ip[0]?n.ip[0]+(n.ip.length>1?' +'+(n.ip.length-1):''):''}
  const via=new Set(g.meno),V2=N.filter(n=>!via.has(n.k));return{N:V2,L:L.filter(l=>!via.has(l.a.k)&&!via.has(l.b.k)),g,H:N.filter(n=>via.has(n.k)),X:Object.values(cand).filter(n=>!per[n.k]),ID}}
@@ -251,9 +252,20 @@ function diagramma(o={}){const R=nodiDG(),{N:NN,L,g}=R,P=postiDG(NN,L),f=o.fuori
  if(!f){DGXY={};for(const n of NN)DGXY[n.k]=[n.x,n.y];DGU=R}
  let l='',e='',s='';const et=(x,y,t)=>{const w=Math.min(t.length,25)*6.9+14;e+=`<rect x="${x-w/2}" y="${y-10}" width="${w}" height="19" rx="4" fill="#fff" stroke="#c9d4de"/>${tx(x,y+4,corto(t,25),12,700,N,'middle')}`};
  for(const q of L){const ax=q.a.x+q.a.w/2,ay=q.a.y+q.a.h/2,bx=q.b.x+q.b.w/2,by=q.b.y+q.b.h/2,dx=bx-ax,dy=by-ay,d=Math.hypot(dx,dy)||1,ta=Math.min(dx?q.a.w/2/Math.abs(dx):9,dy?q.a.h/2/Math.abs(dy):9,.5),tb=Math.min(dx?q.b.w/2/Math.abs(dx):9,dy?q.b.h/2/Math.abs(dy):9,.5),ux=dx/d,uy=dy/d;
-  l+=`<path d="M${ax} ${ay}L${bx} ${by}" fill="none" stroke="${q.log?'#8796a5':N}" stroke-width="${q.log?1.4:q.gr?3:1.7}" ${q.log?'stroke-dasharray="2 5"':q.tr?'stroke-dasharray="7 5"':''}/>`;
+  /* la velocità si legge dallo spessore; un collegamento lento (sotto 1 Gbps o half duplex) ha un tratteggio suo, diverso da quello dell'ipotesi */
+  const mb=q.mb||0,lento=!q.log&&(q.hd||mb>0&&mb<1000),vt=mb?(mb>=1000?+(mb/1000).toFixed(1)+'G':mb+'M')+(q.hd?' half':''):q.hd?'half':'',sw_=q.log?1.4:lento?1.5:mb>=10000?4.6:mb>=2500?3.1:mb>=1000?2:q.gr?3:1.7,
+   dico=[[q.pa,q.pb].filter(Boolean).join(' ↔ '),vt&&(lento?'slow link: ':'')+vt,q.tr?'probable':'',q.log?'runs on this host':'',q.mano?'drawn by you':''].filter(Boolean).join(' · ');
+  l+=`<g>${dico?`<title>${E(dico)}</title>`:''}<path d="M${ax} ${ay}L${bx} ${by}" fill="none" stroke="#fff" stroke-width="12" opacity="0"/><path d="M${ax} ${ay}L${bx} ${by}" fill="none" stroke="${q.log?'#8796a5':N}" stroke-width="${sw_}" ${q.log?'stroke-dasharray="2 5"':lento?'stroke-dasharray="9 3 2 3"':q.tr?'stroke-dasharray="7 5"':''}/></g>`;
   if(q.mano)for(const[px,py]of[[ax+dx*ta+ux*8,ay+dy*ta+uy*8],[bx-dx*tb-ux*8,by-dy*tb-uy*8]])e+=`<rect x="${(px-5).toFixed(1)}" y="${(py-5).toFixed(1)}" width="10" height="10" fill="#ffd23f" stroke="${N}" stroke-width="1.5"/>`;
-  if(d*(1-ta-tb)>64&&(q.pa||q.pb))et(ax+dx*(ta+(1-ta-tb)/2),ay+dy*(ta+(1-ta-tb)/2),[q.pa,q.pb].filter(Boolean).join(' ↔ '))}
+  /* una pastiglia per capo, accanto al suo oggetto: porta e velocità. Se il collegamento è corto resta solo quella del capo a */
+  const lib=d*(1-ta-tb),pa=corto(q.pa||'',14),pb=corto(q.pb||'',14),w1=s=>s?s.length*6.4+12:0,w2=vt?vt.length*7.3+14+(lento?15:0):0,wa=w1(pa)+w2,wb=pb?w1(pb)+w2:0,
+   pil=(cx,cy,p)=>{const w=w1(p)+w2,x0=cx-w/2,pieno=mb>1000&&!lento;e+=`<rect x="${x0.toFixed(1)}" y="${(cy-10).toFixed(1)}" width="${w.toFixed(1)}" height="20" rx="10" fill="#fff" stroke="${N}" stroke-width="${pieno?2:1.2}" ${lento?'stroke-dasharray="4 3"':''}/>${p?tx(x0+7,cy+4,p,11.5,400,N):''}${vt?`<rect x="${(x0+w1(p)).toFixed(1)}" y="${(cy-10).toFixed(1)}" width="${w2.toFixed(1)}" height="20" rx="10" fill="${pieno?N:'#fff'}" stroke="${N}" stroke-width="1.2"/>${tx(x0+w1(p)+6,cy+4,(lento?'⚠ ':'')+vt,11.5,700,pieno?'#fff':N)}`:''}`};
+  /* sotto ogni oggetto c'è il suo nome: in verticale la pastiglia sta più in là */
+  const hx=Math.abs(ux),hy=Math.abs(uy),sa=hx*(wa/2+8)+hy*(uy>0?52:18),sb=hx*(wb/2+8)+hy*(uy>0?18:52);
+  /* un apparato attaccato a uno switch: la pastiglia sta dalla parte dell'apparato, dove c'è un collegamento solo; allo switch si ammucchierebbero */
+  if(wa&&!pb&&q.b.sw===undefined){const s=hx*(wa/2+8)+hy*(uy>0?18:52);if(lib>s+14)pil(bx-dx*tb-ux*s,by-dy*tb-uy*s,pa)}
+  else{if(wa&&lib>sa+14)pil(ax+dx*ta+ux*sa,ay+dy*ta+uy*sa,pa);
+   if(wb&&lib>sa+sb+34)pil(bx-dx*tb-ux*sb,by-dy*tb-uy*sb,pb)}}
  for(const n of NN){const sc=!f&&(dgSel.includes(n.k)||n.ds.some(d=>d.id===sel)),cx=n.x+n.w/2,d0=n.d||n.ds[0];
   s+=`<g data-k="${E(n.k)}" ${n.sw!==undefined?`data-sw="${n.sw}"`:d0?`data-d="${E(d0.id)}"`:''} tabindex="0" role="button" style="cursor:${dgM==='muovi'?'grab':'pointer'}"><title>${E([n.t,n.t!==n.t0&&n.t0&&!n.nuovo?'found as '+n.t0:'',DGN[n.c],n.ip.join(', '),n.nota,n.info].filter(Boolean).join(' · '))}</title><rect x="${n.x-10}" y="${n.y-4}" width="${n.w+20}" height="${n.h+40}" fill="#fff" opacity="0"/>${simboloDG(n.c,n.x,n.y,{sc,tr:n.tr,tipo:n.tipo})}<g style="paint-order:stroke;stroke:#fff;stroke-width:3.5px;stroke-linejoin:round">${tx(cx,n.y+n.h+16,corto(n.t,22),13.5,700,N,'middle')}${tx(cx,n.y+n.h+31,corto(n.s||n.nota,26),12,400,'#465b6d','middle')}</g></g>`}
  const w=Math.max(1200,...NN.map(n=>n.x+n.w+100)),h=Math.max(f?280:520,...NN.map(n=>n.y+n.h+52+(f?0:120))),W=f?w+40:w,tit=f?tx(0,32,(V.titolo||'Sonar')+': diagram',24,700)+tx(w,32,`${new Date(V.inizio*1000).toLocaleString('en-GB')} · ${pl(NN.length,'object')}`,15,400,N,'end'):'';
