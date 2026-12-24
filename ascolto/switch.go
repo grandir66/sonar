@@ -238,9 +238,17 @@ func (x *switchLetto) tabella(ctx context.Context, s *snmp, per func(string) map
 			}
 		}
 		com := s.com
-		defer func() { s.com = com }()
+		defer func() {
+			s.com = com
+			if s.v3 != nil {
+				s.v3.contesto = ""
+			}
+		}()
 		for _, v := range vl {
 			s.com = com + "@" + strconv.Itoa(v)
+			if s.v3 != nil { // versione 3: la VLAN non sta nella comunità ma nel contesto
+				s.v3.contesto = "vlan-" + strconv.Itoa(v)
+			}
 			perV := func(oid string) map[string]voce { // una VLAN che non risponde non toglie le altre
 				m := map[string]voce{}
 				l, _ := s.colonna(ctx, oid)

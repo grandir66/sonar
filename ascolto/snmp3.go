@@ -52,16 +52,17 @@ var firme = map[string]struct {
 }
 
 type usm struct {
-	utente string
-	liv    int // 0 senza password, 1 firma, 2 firma e cifratura
-	am, pm string
-	pa, pp string // password: servono finché non si conosce il motore dell'apparato
-	ka, kp []byte
-	motore []byte
-	boots  uint32
-	tempo  uint32
-	quando time.Time
-	sale   uint64
+	utente   string
+	liv      int // 0 senza password, 1 firma, 2 firma e cifratura
+	am, pm   string
+	pa, pp   string // password: servono finché non si conosce il motore dell'apparato
+	ka, kp   []byte
+	motore   []byte
+	boots    uint32
+	tempo    uint32
+	quando   time.Time
+	sale     uint64
+	contesto string // Cisco: la tabella di una VLAN si chiede col contesto «vlan-N»
 }
 
 // credV3 riconosce le credenziali della versione 3 dentro il campo della community.
@@ -198,7 +199,7 @@ func (u *usm) messaggio(id uint32, pdu []byte) []byte {
 	if !u.quando.IsZero() {
 		tempo += uint32(time.Since(u.quando).Seconds())
 	}
-	dati, flags := ber(0x30, ber(4, u.motore), ber(4), pdu), byte(4)
+	dati, flags := ber(0x30, ber(4, u.motore), ber(4, []byte(u.contesto)), pdu), byte(4)
 	var sale, firma []byte
 	if u.liv >= 1 && len(u.motore) > 0 {
 		flags |= 1
@@ -352,6 +353,8 @@ func (s *snmp) chiedi3(ctx context.Context, oid string, bulk bool) (*risposta, e
 				return nil, errFirma3
 			case "6":
 				return nil, errCifra3
+			case "?": // rifiuto che non riguarda l'utente (per esempio un contesto che l'apparato non ha): inutile insistere
+				return nil, errMuto
 			default: // orologio o motore non allineati: leggi li ha già presi dal rapporto, si rifà la domanda
 				riprova = true
 			}
