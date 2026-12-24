@@ -520,7 +520,7 @@ func leggiPx(ctx context.Context, c lettorePx, avanza func(fatti, quanti int)) (
 	}
 	slices.SortFunc(out.Macchine, func(a, b *macchinaPx) int { return a.ID - b.ID })
 
-	var g sync.WaitGroup
+	var g squadra
 	posti := make(chan struct{}, 8)
 	fatti, quanti := 0, len(out.Nodi)+len(out.Macchine)
 	lancia := func(f func()) {

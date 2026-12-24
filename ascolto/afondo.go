@@ -248,7 +248,7 @@ func (s *sessione) aFondo(q domandaAFondo) error {
 			}
 		}
 		var m sync.Mutex
-		var g sync.WaitGroup
+		var g squadra
 		var falliti []string
 		fatti, buoni := 0, 0
 		posti := make(chan struct{}, 4)
@@ -375,7 +375,7 @@ func unoAFondo(ctx context.Context, ip string, q domandaAFondo, insieme bool) (*
 // tutteLePorte prova ad aprire le 65.535 porte di un apparato, 200 alla volta, e chiude subito.
 func tutteLePorte(ctx context.Context, ip string) ([]int, error) {
 	var m sync.Mutex
-	var g sync.WaitGroup
+	var g squadra
 	var buone []int
 	dubbie := 0
 	lavoro := make(chan int)

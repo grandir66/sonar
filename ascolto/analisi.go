@@ -1027,6 +1027,9 @@ func (a *analisi) occupazione() {
 
 func (a *analisi) avvisi() []avviso {
 	out := []avviso{}
+	if a.S.Mac.n() >= massimo {
+		out = append(out, avviso{Testo: fmt.Sprintf("The map is full: beyond %d devices, new ones are not added", massimo), Grave: true})
+	}
 	// lo stesso indirizzo su più apparati
 	doppi := slices.Clone(a.chi.chiavi)
 	slices.SortStableFunc(doppi, func(x, y string) int { _, p := divisa(x); _, q := divisa(y); return confrontaIP(p, q) })

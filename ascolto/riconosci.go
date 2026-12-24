@@ -81,10 +81,10 @@ func (s *sessione) riconosci(id []string, q colTag) error {
 		via, note, chiudi := smista(ctx, scheda, l, q.Tag, miei)
 		defer chiudi()
 		provati := 0
-		var g sync.WaitGroup
+		var g squadra
 		var m sync.Mutex
 		fatti, buoni := 0, 0
-		posti := make(chan struct{}, 16)
+		posti := make(chan struct{}, 32)
 		for _, c := range l {
 			g.Go(func() {
 				posti <- struct{}{}
@@ -140,7 +140,7 @@ func interroga(ctx context.Context, ip string) *scoperta {
 	ctx, basta := context.WithTimeout(ctx, 12*time.Second)
 	defer basta()
 	var parti [5]scoperta // una per domanda: i nomi escono sempre nello stesso ordine
-	var g sync.WaitGroup
+	var g squadra
 	for i, f := range []func(context.Context, string, *scoperta){chiediNetbios, chiediMDNS, chiediDNS, chiediSSDP, chiediWeb} {
 		g.Go(func() {
 			defer func() { recover() }() // una risposta storta si butta

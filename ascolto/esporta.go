@@ -123,7 +123,7 @@ func righePorte(x switchVisto, per map[string]*dispositivo) (r [][]string) {
 			l = append(l, per[id].chi())
 		}
 		if n := len(p.Apparati); n > 8 {
-			l = append(l, fmt.Sprintf("e altri %d", n-8))
+			l = append(l, fmt.Sprintf("and %d more", n-8))
 		}
 		v := ""
 		if p.Vlan > 0 {

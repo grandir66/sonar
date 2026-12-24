@@ -261,7 +261,7 @@ func leggiProdotto(ctx context.Context, s *snmp, descr string) *prodotto {
 		for i := range classe {
 			k = append(k, i)
 		}
-		slices.SortFunc(k, func(a, b string) int { return intero(a) - intero(b) })
+		slices.SortFunc(k, func(a, b string) int { return cmp.Or(numPorta(a)-numPorta(b), strings.Compare(a, b)) })
 		primo, visti := true, map[string]bool{}
 		for _, i := range k {
 			q := (&prodotto{Marca: casa[i].testo(), Modello: cmp.Or(mod[i].testo(), des[i].testo()), Seriale: ser[i].testo(), Firmware: cmp.Or(sw[i].testo(), fw[i].testo()), Hardware: hw[i].testo()}).pulito()
@@ -480,7 +480,7 @@ func (s *stato) mettiProdotti(mac string, l ...*prodotto) {
 }
 
 func (s *sessione) leggiProdotti(id []string, com string, senza bool) error {
-	com = strings.TrimSpace(com)
+	com = pulisciCom(com)
 	if com == "" && !senza {
 		return errors.New("enter the read-only SNMP community, or tick “Without credentials”")
 	}
@@ -520,7 +520,7 @@ func (s *sessione) leggiProdotti(id []string, com string, senza bool) error {
 		con = append(con, "IPP, UPnP, iLO, iDRAC, ONVIF")
 	}
 	s.comincia(controllo{Cosa: "Read product data", Dove: elencoCorto(ip), Con: strings.Join(con, ", "), Quanti: len(l)}, func(ctx context.Context, a *attivita, st *stato) error {
-		var g sync.WaitGroup
+		var g squadra
 		var m sync.Mutex
 		fatti, buoni, snmpSi, rifiuti := 0, 0, 0, 0
 		posti := make(chan struct{}, 24)
@@ -533,7 +533,7 @@ func (s *sessione) leggiProdotti(id []string, com string, senza bool) error {
 				}
 				var trovati [5]*prodotto
 				var errS error
-				var h sync.WaitGroup
+				var h squadra
 				if com != "" {
 					h.Go(func() { trovati[0], errS = prodottoSNMP(ctx, c.ip, com) })
 				}

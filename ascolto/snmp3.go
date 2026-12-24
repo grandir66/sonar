@@ -271,6 +271,7 @@ func (u *usm) leggi(b []byte, id uint32) (r *risposta, rapporto string, err erro
 			return nil, "", errForma
 		}
 	}
+	firmata, cifrata := fl[0]&1 != 0, ty == 4
 	if ty == 4 {
 		if u.kp == nil {
 			return nil, "", errForma
@@ -287,6 +288,9 @@ func (u *usm) leggi(b []byte, id uint32) (r *risposta, rapporto string, err erro
 	_, st := k.prossimo()
 	k.prossimo()
 	_, vv := k.prossimo()
+	if tp != 0xa8 && (u.liv >= 1 && !firmata || u.liv == 2 && !cifrata) { // solo un rapporto può arrivare meno protetto della domanda
+		return nil, "", errForma
+	}
 	r = &risposta{stato: int(voce{b: st}.numero())}
 	for y := lettoreBER(vv); len(y) > 0; {
 		_, e := y.prossimo()
@@ -320,7 +324,8 @@ func (s *snmp) chiedi3(ctx context.Context, oid string, bulk bool) (*risposta, e
 	if bulk {
 		tipo, b = 0xa5, s.quante
 	}
-	buf := make([]byte, 65535)
+	buf := *secchi.Get().(*[]byte)
+	defer secchi.Put(&buf)
 	for range 4 {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

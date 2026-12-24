@@ -265,7 +265,7 @@ func hardwarePx(ctx context.Context, out *proxmoxLetto, host string, esegui func
 	if primo < 0 && len(out.Nodi) == 1 {
 		primo = 0
 	}
-	var g sync.WaitGroup
+	var g squadra
 	var m sync.Mutex
 	posti := make(chan struct{}, 3)
 	for i, n := range out.Nodi {

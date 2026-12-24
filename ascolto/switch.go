@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -170,7 +171,8 @@ func leggiSwitch(ctx context.Context, indirizzo, com string) (*switchLetto, erro
 }
 
 func (x *switchLetto) porta(i int) *portaSwitch {
-	if n, ok := slices.BinarySearchFunc(x.Porte, i, func(p portaSwitch, i int) int { return p.I - i }); ok {
+	// a mano: slices.BinarySearchFunc copia ogni porta che guarda, e su una rete grande lo fa milioni di volte per disegno
+	if n := sort.Search(len(x.Porte), func(n int) bool { return x.Porte[n].I >= i }); n < len(x.Porte) && x.Porte[n].I == i {
 		return &x.Porte[n]
 	}
 	return nil
@@ -298,7 +300,7 @@ func (x *switchLetto) vicini(per func(string) map[string]voce, ponte map[string]
 			v.Ponte = b[0]&0x28 != 0 && b[0]&0x14 == 0 || b[0]&0x08 != 0 // switch o router, non access point né telefono
 		}
 		// il nome scritto nella tabella locale è più sicuro del numero, che ogni marca intende a modo suo
-		n := strconv.Itoa(intero(p[1]))
+		n := strconv.Itoa(numPorta(p[1]))
 		v.Porta = cmp.Or(x.portaDetta(locN[n].testo()), x.portaDetta(locD[n].testo()), int(ponte[n].numero()))
 		if v.Porta == 0 {
 			v.PortaN = cmp.Or(locD[n].testo(), locN[n].testo(), n)
@@ -373,7 +375,7 @@ func (s *sessione) leggiGliSwitch(indirizzi []string, com string, prosegui, ripr
 	if len(l) > 200 {
 		return errors.New("200 switches at most per run")
 	}
-	com = strings.TrimSpace(com) // uno spazio copiato per sbaglio non si vede
+	com = pulisciCom(com)
 	if com == "" {
 		return errors.New("enter the read-only SNMP community")
 	}
@@ -421,6 +423,9 @@ func (s *sessione) leggiGliSwitch(indirizzi []string, com string, prosegui, ripr
 		}
 		if len(e.vicini) > 0 {
 			note = append(note, fmt.Sprintf("%s did not answer (%s)", plurale(len(e.vicini), "neighbour"), elencoCorto(e.vicini)))
+		}
+		if e.oltre > 0 {
+			note = append(note, fmt.Sprintf("stopped at %d: %s left, read them from the switch they are connected to", switchMax, plurale(e.oltre, "neighbour")))
 		}
 		s.Lock()
 		a.nota = strings.Join(note, "; ")
@@ -1003,7 +1008,7 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 
 	out := []switchVisto{}
 	for i, x := range sw {
-		w := switchVisto{Come: x.Come, SenzaMac: !x.Annunciato && len(x.Visti) == 0, NomiVlan: x.NomiVlan, PoeMax: x.PoeMax, PoeUsati: x.PoeUsati, IP: x.IP, Nome: x.Nome, Modello: x.Modello, Ora: x.Ora, Porte: []portaVista{}, Reti: x.Reti, Annunciato: x.Annunciato, IPVicino: x.ipVicino, Dietro: dietro[i], Errori: x.Errori}
+		w := switchVisto{Come: x.Come, SenzaMac: !x.Annunciato && len(x.Visti) == 0, NomiVlan: x.NomiVlan, PoeMax: x.PoeMax, PoeUsati: x.PoeUsati, IP: x.IP, Nome: x.Nome, Modello: x.Modello, Ora: x.Ora, Porte: []portaVista{}, Reti: slices.Clone(x.Reti), Annunciato: x.Annunciato, IPVicino: x.ipVicino, Dietro: dietro[i], Errori: x.Errori}
 		if d := a.perIP["|"+x.IP]; d != nil {
 			w.ID = d.ID
 		}

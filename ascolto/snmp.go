@@ -11,6 +11,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -176,6 +177,17 @@ func leggiRisposta(b []byte, id uint32) (r *risposta, err error) {
 	return r, nil
 }
 
+// secchi: dove arrivano le risposte. Uno per domanda sarebbero 64 kB ogni volta, e per uno switch le domande sono migliaia.
+var secchi = sync.Pool{New: func() any { b := make([]byte, 65535); return &b }}
+
+// pulisciCom toglie gli spazi copiati per sbaglio attorno a una community. Nella versione 3 no: l'ultimo pezzo è una password, e può finire con uno spazio.
+func pulisciCom(com string) string {
+	if strings.HasPrefix(com, segnoV3) {
+		return com
+	}
+	return strings.TrimSpace(com)
+}
+
 type snmp struct {
 	c      net.Conn
 	com    string
@@ -212,7 +224,8 @@ func (s *snmp) chiedi(ctx context.Context, oid string, bulk bool) (*risposta, er
 	} else if bulk {
 		tipo, b = 0xa5, s.quante
 	}
-	buf := make([]byte, 65535)
+	buf := *secchi.Get().(*[]byte)
+	defer secchi.Put(&buf)
 	for range 3 {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

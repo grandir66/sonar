@@ -421,7 +421,7 @@ func (s *sessione) controllaErrori(porta, indirizzo, com string, secondi int) er
 	if a, err := netip.ParseAddr(ip); err != nil || !a.Is4() || !interno(ip) {
 		return fmt.Errorf("'%s' is not an internal network address", taglia(ip, 40))
 	}
-	if com = strings.TrimSpace(com); com == "" {
+	if com = pulisciCom(com); com == "" {
 		return errors.New("enter the read-only SNMP community")
 	}
 	if secondi < 10 || secondi > 3600 {

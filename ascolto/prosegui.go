@@ -7,9 +7,11 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log"
 	"maps"
 	"net/netip"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -129,7 +131,21 @@ type esitoLettura struct {
 	letti                  []*switchLetto
 	muti, rifiuti, seguiti []string // seguiti: i vicini provati, oltre agli indirizzi chiesti
 	vicini                 []string // di questi, chi non ha risposto
+	oltre                  int      // vicini lasciati fuori: si è arrivati al massimo per volta
 	perche                 error    // versione 3: ciò che l'apparato ha detto rifiutando
+}
+
+// senzaCadere: uno switch che risponde in modo assurdo vale come uno che non risponde, e gli altri si leggono lo stesso.
+func senzaCadere(leggi func(context.Context, string, string) (*switchLetto, error)) func(context.Context, string, string) (*switchLetto, error) {
+	return func(ctx context.Context, ip, com string) (x *switchLetto, err error) {
+		defer func() {
+			if p := recover(); p != nil {
+				log.Printf("switch: %v\n%s", p, debug.Stack())
+				x, err = nil, errForma
+			}
+		}()
+		return leggi(ctx, ip, com)
+	}
 }
 
 // noti: indirizzo fisico → IP, per i vicini che si annunciano senza il loro IP.
@@ -141,15 +157,20 @@ func percorri(ctx context.Context, l []string, com string, prosegui bool, noti m
 		fatti[ip] = true
 	}
 	for giro := 0; len(l) > 0 && ctx.Err() == nil; giro++ {
-		l = l[:min(len(l), switchMax-quanti)]
+		if n := switchMax - quanti; len(l) > n {
+			e.oltre, l = len(l)-n, l[:n]
+		}
+		if len(l) == 0 {
+			break
+		}
 		quanti += len(l)
 		for _, x := range l {
 			fatti[x], fatti[strings.Split(x, ":")[0]] = true, true
 		}
 		dillo(quanti, n, len(e.letti))
-		var g sync.WaitGroup
+		var g squadra
 		var m sync.Mutex
-		posti := make(chan struct{}, 6)
+		posti := make(chan struct{}, 16) // ognuno ha la sua conversazione: a uno switch non arriva più lavoro di prima
 		for _, x := range l {
 			g.Go(func() {
 				posti <- struct{}{}
@@ -159,7 +180,7 @@ func percorri(ctx context.Context, l []string, com string, prosegui bool, noti m
 				}
 				c, basta := context.WithTimeout(ctx, 4*time.Minute)
 				defer basta()
-				w, err := leggi(c, x, com)
+				w, err := senzaCadere(leggi)(c, x, com)
 				m.Lock()
 				defer m.Unlock()
 				switch {

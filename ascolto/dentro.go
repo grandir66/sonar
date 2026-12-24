@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -84,13 +83,11 @@ func (g *grezzoAD) dentroTutti(ctx context.Context, ut, pw string, passo func())
 	if !strings.ContainsAny(ut, `@\`) {
 		ut = g.Nome + `\` + ut
 	}
-	var w sync.WaitGroup
+	var w squadra
 	posti := make(chan struct{}, 4)
 	for i := range g.Controller {
 		k := &g.Controller[i]
-		w.Add(1)
-		go func() {
-			defer w.Done()
+		w.Go(func() {
 			defer passo()
 			posti <- struct{}{}
 			defer func() { <-posti }()
@@ -103,7 +100,7 @@ func (g *grezzoAD) dentroTutti(ctx context.Context, ut, pw string, passo func())
 				d = &dentroAD{Errore: testoAD(err.Error(), 200)}
 			}
 			k.Dentro = d
-		}()
+		})
 	}
 	w.Wait()
 }

@@ -67,7 +67,7 @@ func apriVlan(ctx context.Context, scheda string, vlan []int, miei map[int]netip
 	out := map[int]*pila{}
 	var note []string
 	var m sync.Mutex
-	var g sync.WaitGroup
+	var g squadra
 	for _, v := range vlan {
 		g.Go(func() {
 			p, err := apriPila(ctx, scheda, v, miei[v])
@@ -146,7 +146,7 @@ func smista(ctx context.Context, scheda string, l []bersaglio, usaTag bool, miei
 		return conPila(ctx, p), true
 	}
 	return via, note, func() {
-		var g sync.WaitGroup
+		var g squadra
 		for _, p := range pile {
 			g.Go(p.chiudi)
 		}

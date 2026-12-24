@@ -496,7 +496,7 @@ func (s *sessione) trovaPorte(indirizzo, com string, id []string) error {
 	if a, err := netip.ParseAddr(ip); err != nil || !a.Is4() || !interno(ip) {
 		return fmt.Errorf("'%s' is not an internal network address", taglia(ip, 40))
 	}
-	if com = strings.TrimSpace(com); com == "" {
+	if com = pulisciCom(com); com == "" {
 		return errors.New("enter the read-only SNMP community")
 	}
 	s.Lock()
@@ -506,6 +506,7 @@ func (s *sessione) trovaPorte(indirizzo, com string, id []string) error {
 	}
 	s.stato.Lock()
 	x, per := s.stato.S.switchCon(ip), perID(vista(s.stato.S))
+	mio := s.stato.S.Mio
 	s.stato.Unlock()
 	if x == nil {
 		return errors.New("read this switch first")
@@ -514,7 +515,7 @@ func (s *sessione) trovaPorte(indirizzo, com string, id []string) error {
 	visti := map[string]bool{}
 	for _, i := range id {
 		d := per[i]
-		if d == nil || d.Mac == "" || d.produzione() || d.Mac == s.stato.S.Mio || visti[d.Mac] {
+		if d == nil || d.Mac == "" || d.produzione() || d.Mac == mio || visti[d.Mac] {
 			continue
 		}
 		if n := slices.IndexFunc(d.IP, func(ip string) bool { return interno(ip) && schedaPer(ip) != "" }); n >= 0 {

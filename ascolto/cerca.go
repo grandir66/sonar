@@ -10,11 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"maps"
 	"net"
 	"net/netip"
 	"os/exec"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,7 +82,15 @@ func (s *sessione) comincia(c controllo, lavoro func(context.Context, *attivita,
 	go s.sorveglia(ctx, a, s.porta)
 	go func() {
 		defer close(a.chiusa)
-		err := lavoro(ctx, a, st)
+		err := func() (err error) {
+			defer func() { // un errore imprevisto ferma questa scansione, non tutto Sonar
+				if x := recover(); x != nil {
+					log.Printf("%s: %v\n%s", a.Cosa, x, debug.Stack())
+					err = errors.New("an answer could not be understood and the scan stopped. What was found so far is kept")
+				}
+			}()
+			return lavoro(ctx, a, st)
+		}()
 		fermato := ctx.Err() != nil
 		basta()
 		s.Lock()
@@ -803,7 +813,7 @@ func conIlNostro(ctx context.Context, l []bersaglio, solo bool, via func(bersagl
 		no := porteProduzione()
 		numeri = slices.DeleteFunc(numeri, func(n int) bool { return slices.Contains(no, n) })
 	}
-	var g sync.WaitGroup
+	var g squadra
 	posti := make(chan struct{}, 8)
 	for _, b := range l {
 		select {
@@ -830,7 +840,7 @@ func conIlNostro(ctx context.Context, l []bersaglio, solo bool, via func(bersagl
 
 func provaPorte(ctx context.Context, ip string, numeri []int) []portaAperta {
 	var m sync.Mutex
-	var g sync.WaitGroup
+	var g squadra
 	buone := []int{}
 	posti := make(chan struct{}, 10)
 	for _, n := range numeri {

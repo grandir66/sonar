@@ -380,9 +380,10 @@ func (s *stato) rec(v int, m string) (r *record, nuovo bool) {
 		}
 	}
 	r = &record{Primo: s.ora, Ultimo: s.ora, IP: nuova[*vistoIP](), Info: nuova[[]string](), Proto: nuova[int]()}
-	if s.S.Mac.n() < massimo {
-		s.S.Mac.metti(k, r)
+	if s.S.Mac.n() >= massimo { // non si tiene, quindi non è una novità: altrimenti lo sarebbe a ogni pacchetto
+		return r, false
 	}
+	s.S.Mac.metti(k, r)
 	return r, true
 }
 

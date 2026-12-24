@@ -1170,7 +1170,7 @@ func (g *grezzoAD) ultimiAccessi(ctx context.Context, host, ut, pw string, passo
 		return allaccia(ctx, "tcp4", net.JoinHostPort(host, "53"), 4*time.Second)
 	}}
 	var m sync.Mutex
-	var w sync.WaitGroup
+	var w squadra
 	posti := make(chan struct{}, 4)
 	for i := range g.Controller {
 		k := &g.Controller[i]
@@ -1180,9 +1180,7 @@ func (g *grezzoAD) ultimiAccessi(ctx context.Context, host, ut, pw string, passo
 				x = c
 			}
 		}
-		w.Add(1)
-		go func() {
-			defer w.Done()
+		w.Go(func() {
 			defer passo()
 			posti <- struct{}{}
 			defer func() { <-posti }()
@@ -1220,7 +1218,7 @@ func (g *grezzoAD) ultimiAccessi(ctx context.Context, host, ut, pw string, passo
 			if k.IP != "" {
 				k.Cert = haCertificato(ctx, k.IP)
 			}
-		}()
+		})
 	}
 	w.Wait()
 	var muti []string
