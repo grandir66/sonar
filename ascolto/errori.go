@@ -479,8 +479,11 @@ func (s *sessione) controllaErrori(porta, indirizzo, com string, secondi int) er
 }
 
 func spiegaSNMP(err error) error {
+	if errors.As(err, new(errV3)) {
+		return err
+	}
 	if errors.Is(err, errRifiuta) {
-		return errors.New("SNMP is on but the switch did not answer this community: wrong community, version 2c not allowed, or this computer's address not accepted")
+		return errors.New("SNMP is on but the switch did not answer this community: wrong community, only version 3 allowed (choose “User (v3)”), or this computer's address not accepted")
 	}
 	if errors.Is(err, errMuto) {
 		return errors.New("the switch did not reply: SNMP is off, or this computer is not allowed to read")

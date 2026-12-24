@@ -129,6 +129,7 @@ type esitoLettura struct {
 	letti                  []*switchLetto
 	muti, rifiuti, seguiti []string // seguiti: i vicini provati, oltre agli indirizzi chiesti
 	vicini                 []string // di questi, chi non ha risposto
+	perche                 error    // versione 3: ciò che l'apparato ha detto rifiutando
 }
 
 // noti: indirizzo fisico → IP, per i vicini che si annunciano senza il loro IP.
@@ -168,6 +169,9 @@ func percorri(ctx context.Context, l []string, com string, prosegui bool, noti m
 					e.vicini = append(e.vicini, x)
 				case errors.Is(err, errRifiuta):
 					e.rifiuti = append(e.rifiuti, x)
+					if errors.As(err, new(errV3)) {
+						e.perche = err
+					}
 				default:
 					e.muti = append(e.muti, x)
 				}

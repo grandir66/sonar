@@ -182,9 +182,26 @@ type snmp struct {
 	attesa time.Duration
 	quante uint32 // valori per volta: si abbassa se l'apparato non ci sta
 	v1     bool   // l'apparato risponde alla community solo in versione 1: niente domande a blocchi
+	v3     *usm   // versione 3: utente, firma e cifratura al posto della community
+}
+
+func randID() uint32 { return rand.Uint32() >> 1 }
+
+// come: con quale versione si è letto, da dire accanto allo switch.
+func (s *snmp) come() string {
+	switch {
+	case s.v3 != nil:
+		return s.v3.dico()
+	case s.v1:
+		return "v1"
+	}
+	return "v2c"
 }
 
 func (s *snmp) chiedi(ctx context.Context, oid string, bulk bool) (*risposta, error) {
+	if s.v3 != nil {
+		return s.chiedi3(ctx, oid, bulk)
+	}
 	tipo, a, b := byte(0xa0), uint32(0), uint32(0)
 	ver := 1
 	if s.v1 {

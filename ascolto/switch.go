@@ -72,6 +72,7 @@ type switchLetto struct {
 	IP         string         `json:"ip"`
 	Nome       string         `json:"nome"`
 	Modello    string         `json:"modello"`
+	Come       string         `json:"snmp,omitempty"` // con quale versione di SNMP si è letto (dalla 0.50.0)
 	Mac        string         `json:"mac,omitempty"`
 	Porte      []portaSwitch  `json:"porte"`
 	Visti      []vistoSwitch  `json:"visti"`
@@ -109,7 +110,7 @@ func leggiSwitch(ctx context.Context, indirizzo, com string) (*switchLetto, erro
 	if err != nil {
 		return nil, err
 	}
-	x.Modello = v.testo()
+	x.Modello, x.Come = v.testo(), s.come()
 	// da qui in poi un errore si porta via il resto: mezza tabella darebbe cavi sbagliati
 	per := func(oid string) map[string]voce {
 		m := map[string]voce{}
@@ -130,6 +131,9 @@ func leggiSwitch(ctx context.Context, indirizzo, com string) (*switchLetto, erro
 	}
 	prima := leggiByte(per)
 	descr, tipo, fis, oper, errIn, errOut := per(oIF+"2"), per(oIF+"3"), per(oIF+"6"), per(oIF+"8"), per(oIF+"14"), per(oIF+"20")
+	if err == nil && s.v3 != nil && len(descr) == 0 {
+		return nil, errVista3
+	}
 	nome, pacch, veloce, note := per(oIFX+"1"), per(oIFX+"7"), per(oIFX+"15"), per(oIFX+"18")
 	fascio := per("1.2.840.10006.300.43.1.2.1.1.13")
 	ponte, pvid := per(oPon+"1.4.1.2"), per(oPon+"7.1.4.5.1.1")
@@ -416,7 +420,15 @@ func (s *sessione) leggiGliSwitch(indirizzi []string, com string, prosegui, ripr
 		if ctx.Err() != nil || len(muti)+len(rifiuti) == 0 {
 			return nil
 		}
-		rif := fmt.Sprintf("SNMP is on but %d of %d did not answer this community (%s). Possible reasons: version 2c is not allowed, this computer's address is not accepted, or the community is different there", len(rifiuti), len(l), elencoCorto(rifiuti))
+		rif := fmt.Sprintf("SNMP is on but %d of %d did not answer this community (%s). They answer the SNMP version 3 greeting: if the community is right, they may accept only version 3 (choose “User (v3)”), or this computer's address is not accepted", len(rifiuti), len(l), elencoCorto(rifiuti))
+		if _, v3, _ := credV3(com); v3 {
+			rif = fmt.Sprintf("%d of %d answer SNMP version 3 but did not accept this user (%s)", len(rifiuti), len(l), elencoCorto(rifiuti))
+			if e.perche != nil {
+				rif += ". " + e.perche.Error()
+			} else {
+				rif += ": they did not say why. The user may be wrong, or this computer's address is not accepted"
+			}
+		}
 		if len(letti) == 0 && len(rifiuti) > 0 {
 			return errors.New(rif)
 		}
@@ -616,6 +628,7 @@ type switchVisto struct {
 	IP         string            `json:"ip"`
 	Nome       string            `json:"nome"`
 	Modello    string            `json:"modello"`
+	Come       string            `json:"snmp,omitempty"`
 	Ora        float64           `json:"ora"`
 	Porte      []portaVista      `json:"porte"`
 	Reti       []reteSwitch      `json:"reti,omitempty"`
@@ -982,7 +995,7 @@ func (a *analisi) cablaggio() ([]switchVisto, []cavo) {
 
 	out := []switchVisto{}
 	for i, x := range sw {
-		w := switchVisto{SenzaMac: !x.Annunciato && len(x.Visti) == 0, NomiVlan: x.NomiVlan, PoeMax: x.PoeMax, PoeUsati: x.PoeUsati, IP: x.IP, Nome: x.Nome, Modello: x.Modello, Ora: x.Ora, Porte: []portaVista{}, Reti: x.Reti, Annunciato: x.Annunciato, IPVicino: x.ipVicino, Dietro: dietro[i], Errori: x.Errori}
+		w := switchVisto{Come: x.Come, SenzaMac: !x.Annunciato && len(x.Visti) == 0, NomiVlan: x.NomiVlan, PoeMax: x.PoeMax, PoeUsati: x.PoeUsati, IP: x.IP, Nome: x.Nome, Modello: x.Modello, Ora: x.Ora, Porte: []portaVista{}, Reti: x.Reti, Annunciato: x.Annunciato, IPVicino: x.ipVicino, Dietro: dietro[i], Errori: x.Errori}
 		if d := a.perIP["|"+x.IP]; d != nil {
 			w.ID = d.ID
 		}

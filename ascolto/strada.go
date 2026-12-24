@@ -70,6 +70,54 @@ func trovaStrada(ctx context.Context, indirizzo, com string) (*snmp, error) {
 	}
 	acceso := false
 	buf := make([]byte, 65535)
+	u3, eV3, errCred := credV3(com)
+	if errCred != nil {
+		return nil, errCred
+	}
+	if eV3 { // versione 3: prima il saluto, da cui l'apparato dice chi è; poi una domanda vera con utente e password
+		var ultimo error = errMuto
+		for range 2 {
+			for _, via := range vie {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				d := net.Dialer{}
+				if via != "" {
+					d.Control = legaA(via)
+				}
+				c, err := d.Dial("udp4", indirizzo)
+				if err != nil {
+					continue
+				}
+				s := &snmp{c, "", 2 * time.Second, 25, false, u3}
+				id := randID()
+				c.Write(u3.messaggio(id, ber(0xa0, berNumero(id), berNumero(0), berNumero(0), ber(0x30))))
+				c.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
+				saputo := false
+				for !saputo {
+					n, err := c.Read(buf)
+					if err != nil {
+						break
+					}
+					_, rap, err := u3.leggi(buf[:n:n], id)
+					saputo = err == nil && rap != "" && len(u3.motore) > 0
+				}
+				if saputo {
+					if _, err := s.chiedi3(ctx, "1.3.6.1.2.1.1.1.0", false); err == nil {
+						c.SetReadDeadline(time.Time{})
+						return s, nil
+					} else if errors.As(err, new(errV3)) {
+						c.Close()
+						return nil, err
+					} else {
+						ultimo = err
+					}
+				}
+				c.Close()
+			}
+		}
+		return nil, ultimo
+	}
 	for range 2 {
 		for _, via := range vie {
 			if ctx.Err() != nil {
@@ -95,7 +143,7 @@ func trovaStrada(ctx context.Context, indirizzo, com string) (*snmp, error) {
 					break
 				}
 				if _, err := leggiRisposta(buf[:n:n], id); err == nil {
-					return &snmp{c, com, 2 * time.Second, 25, false}, nil
+					return &snmp{c, com, 2 * time.Second, 25, false, nil}, nil
 				}
 				if _, err := leggiRisposta(buf[:n:n], id1); err == nil {
 					vecchia = true
@@ -106,7 +154,7 @@ func trovaStrada(ctx context.Context, indirizzo, com string) (*snmp, error) {
 			}
 			if vecchia {
 				c.SetReadDeadline(time.Time{})
-				return &snmp{c, com, 2 * time.Second, 25, true}, nil
+				return &snmp{c, com, 2 * time.Second, 25, true, nil}, nil
 			}
 			c.Close()
 		}
