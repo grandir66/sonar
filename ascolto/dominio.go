@@ -850,29 +850,47 @@ func (g *grezzoAD) leggiCartelle(ctx context.Context, c *clienteLDAP) error {
 
 func (g *grezzoAD) leggiSedi(ctx context.Context, c *clienteLDAP) error {
 	dove := "CN=Sites," + g.conf
+	// una parte rifiutata si annota e si va avanti: l'elenco dei controller, in fondo, serve in ogni caso
+	parte := func(cosa string, err error) (bool, error) {
+		var e erroreLDAP
+		if err == nil {
+			return true, nil
+		} else if ctx.Err() != nil || !errors.As(err, &e) {
+			return false, err
+		}
+		if !nonCe(err) {
+			g.nota(cosa, err)
+		}
+		return false, nil
+	}
 	i := map[string]int{}
 	err := c.cerca(ctx, dove, figli1, fUguale("objectClass", "site"), []string{"cn"}, func(dn string, v vociLDAP) error {
 		i[strings.ToLower(dn)] = len(g.Sedi)
 		g.Sedi = append(g.Sedi, sedeAD{Nome: testoAD(v.t("cn"), 80)})
 		return nil
 	})
+	lette, err := parte("sites", err)
 	if err != nil {
 		return err
 	}
-	g.sedi = len(g.Sedi)
-	g.reti = 0
-	err = c.cerca(ctx, "CN=Subnets,"+dove, figli1, fUguale("objectClass", "subnet"), []string{"cn", "siteObject"}, func(_ string, v vociLDAP) error {
-		g.reti++
-		n := testoAD(v.t("cn"), 60)
-		if k, si := i[strings.ToLower(v.t("siteObject"))]; si {
-			g.Sedi[k].Reti = append(g.Sedi[k].Reti, n)
-		} else {
-			g.Sedi = append(g.Sedi, sedeAD{Nome: "(no site)", Reti: []string{n}})
+	if lette {
+		g.sedi = len(g.Sedi)
+		reti := 0
+		err = c.cerca(ctx, "CN=Subnets,"+dove, figli1, fUguale("objectClass", "subnet"), []string{"cn", "siteObject"}, func(_ string, v vociLDAP) error {
+			reti++
+			n := testoAD(v.t("cn"), 60)
+			if k, si := i[strings.ToLower(v.t("siteObject"))]; si {
+				g.Sedi[k].Reti = append(g.Sedi[k].Reti, n)
+			} else {
+				g.Sedi = append(g.Sedi, sedeAD{Nome: "(no site)", Reti: []string{n}})
+			}
+			return nil
+		})
+		if si, err := parte("networks of the sites", err); err != nil {
+			return err
+		} else if si {
+			g.reti = reti
 		}
-		return nil
-	})
-	if err != nil {
-		return err
 	}
 	globali := map[string]bool{}
 	err = c.cerca(ctx, dove, tutto2, fUguale("objectClass", "nTDSDSA"), []string{"options"}, func(dn string, v vociLDAP) error {
@@ -881,7 +899,7 @@ func (g *grezzoAD) leggiSedi(ctx context.Context, c *clienteLDAP) error {
 		}
 		return nil
 	})
-	if err != nil {
+	if _, err := parte("global catalogs", err); err != nil {
 		return err
 	}
 	sede := map[string]int{}
@@ -898,7 +916,7 @@ func (g *grezzoAD) leggiSedi(ctx context.Context, c *clienteLDAP) error {
 		}
 		return nil
 	})
-	if err != nil {
+	if _, err := parte("sites of the controllers", err); err != nil {
 		return err
 	}
 	ruoli := map[string][]string{}
@@ -1092,7 +1110,7 @@ func (g *grezzoAD) leggiModelli(ctx context.Context, c *clienteLDAP) error {
 		m.sceglie = v.n("msPKI-Certificate-Name-Flag")&1 != 0 && v.ha("msPKI-Certificate-Name-Flag")
 		m.approva = v.n("msPKI-Enrollment-Flag") > 0 && v.n("msPKI-Enrollment-Flag")&2 != 0 || v.n("msPKI-RA-Signature") > 0
 		m.qualsiasi = len(usi) == 0 || slices.Contains(usi, "2.5.29.37.0")
-		m.entra = m.qualsiasi || slices.Contains(usi, "1.3.6.1.5.5.7.3.2") || slices.Contains(usi, "1.3.6.1.4.1.311.20.2.2")
+		m.entra = m.qualsiasi || slices.Contains(usi, "1.3.6.1.5.5.7.3.2") || slices.Contains(usi, "1.3.6.1.4.1.311.20.2.2") || slices.Contains(usi, "1.3.6.1.5.2.3.4") // client, smart card, PKINIT
 		padrone, l, _ := permessiAD(v.b("nTSecurityDescriptor"))
 		if g.tuttiQuanti(padrone) {
 			m.modifica = append(m.modifica, g.nomeSid(padrone))

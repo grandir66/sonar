@@ -212,3 +212,46 @@ func TestVisteSenzaNulli(t *testing.T) {
 func TestTrattinoNelCSV(t *testing.T) {
 	uguale(t, string(tabellaCSV([][]string{{"-", "-1", "=A1"}})), "\ufeff-;'-1;'=A1\r\n")
 }
+
+// Il controller che rifiuta l'elenco delle sedi faceva restare vuoto quello dei controller.
+func TestSediRifiutate(t *testing.T) {
+	dc := func() *grezzoAD {
+		g := grezzoVuoto()
+		g.conf, g.sedi, g.reti = "CN=Configuration,DC=example,DC=local", -1, -1
+		g.Computer = []*computerAD{{Nome: "DC-01", Controller: true}}
+		return g
+	}
+	server := rispostaAD{oggetti: []map[string][]string{{"dn": {"CN=DC-01,CN=Servers,CN=HQ,CN=Sites," + dc().conf}, "cn": {"DC-01"}}}}
+	resto := []rispostaAD{{}, server, {}, {}, {}, {}, {}} // cataloghi, server, cinque ruoli
+	g := dc()
+	if err := g.leggiSedi(t.Context(), controllerFinto(t, append([]rispostaAD{{esito: 50}}, resto...)...)); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Controller) != 1 || g.sedi != -1 || g.reti != -1 || len(g.Note) != 1 || !strings.HasPrefix(g.Note[0], "sites not read") {
+		t.Errorf("%d controller, sedi %d, reti %d, note %q", len(g.Controller), g.sedi, g.reti, g.Note)
+	}
+	// le reti rifiutate non diventano «nessuna rete dichiarata», e la sede del controller c'è
+	g = dc()
+	sedi := rispostaAD{oggetti: []map[string][]string{{"dn": {"CN=HQ,CN=Sites," + g.conf}, "cn": {"HQ"}}}}
+	if err := g.leggiSedi(t.Context(), controllerFinto(t, append([]rispostaAD{sedi, {esito: 50}}, resto...)...)); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Controller) != 1 || g.Controller[0].Sede != "HQ" || g.sedi != 1 || g.reti != -1 || len(g.Note) != 1 {
+		t.Errorf("%+v, sedi %d, reti %d, note %q", g.Controller, g.sedi, g.reti, g.Note)
+	}
+}
+
+// Anche un certificato con l'uso PKINIT fa entrare nel dominio.
+func TestCertificatoPKINIT(t *testing.T) {
+	g := grezzoVuoto()
+	m := func(n, uso string) map[string][]string {
+		return map[string][]string{"dn": {"CN=" + n}, "cn": {n}, "pKIExtendedKeyUsage": {uso}}
+	}
+	if err := g.leggiModelli(t.Context(), controllerFinto(t, rispostaAD{oggetti: []map[string][]string{{"dn": {"CN=CA"}, "cn": {"CA"}, "certificateTemplates": {"Kdc", "Web"}}}},
+		rispostaAD{oggetti: []map[string][]string{m("Kdc", "1.3.6.1.5.2.3.4"), m("Web", "1.3.6.1.5.5.7.3.1")}})); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.modelli) != 2 || !g.modelli[0].entra || g.modelli[1].entra {
+		t.Errorf("%+v", g.modelli)
+	}
+}
