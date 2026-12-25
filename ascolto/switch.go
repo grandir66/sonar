@@ -1051,6 +1051,9 @@ func (a *analisi) avvisiSwitch(sw []switchVisto, cavi []cavo) (out []avviso) {
 				guardate[p.I] = true
 			}
 			for _, p := range x.Errori.Porte {
+				if len(p.Voci) == 0 { // solo in un file rovinato
+					continue
+				}
 				if v := p.Voci[0]; v.Grave {
 					out = append(out, avviso{Testo: fmt.Sprintf("%s, port %s: %s errors are increasing, %d in %d seconds", cmp.Or(x.Nome, x.IP), p.Nome, v.Tipo, v.Piu, x.Errori.Secondi), Grave: true, Chiave: id(i)})
 				}

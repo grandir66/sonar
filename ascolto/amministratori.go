@@ -333,27 +333,24 @@ func (g *grezzoAD) amministratori() *mappaAdmin {
 	for i, f := range forti {
 		id[f] = fmt.Sprintf("g%d", i)
 	}
-	utile := map[string]map[string]bool{}
-	var porta func(string, map[string]bool) map[string]bool
-	porta = func(x string, giro map[string]bool) map[string]bool {
-		if u, si := utile[x]; si || giro[x] {
-			return u
-		}
-		giro[x] = true
-		u := map[string]bool{}
-		for _, d := range membri(x) {
-			if vie[d] != nil {
-				u[d] = true
-			} else if g.gruppi[d] != nil && !forte(d) {
-				maps.Copy(u, porta(d, giro))
+	porta := func(x string) map[string]bool { // ogni gruppo si guarda una volta: seguendo ogni strada, gruppi molto annidati non finivano più
+		u, visti := map[string]bool{}, map[string]bool{x: true}
+		for giro := []string{x}; len(giro) > 0; {
+			cur := giro[0]
+			giro = giro[1:]
+			for _, d := range membri(cur) {
+				if vie[d] != nil {
+					u[d] = true
+				} else if g.gruppi[d] != nil && !forte(d) && !visti[d] {
+					visti[d] = true
+					giro = append(giro, d)
+				}
 			}
 		}
-		delete(giro, x)
 		return u
 	}
 	for _, x := range slices.SortedFunc(maps.Keys(lontano), func(a, b string) int { return cmp.Or(lontano[a]-lontano[b], strings.Compare(a, b)) }) {
-		u := porta(x, map[string]bool{})
-		utile[x] = u
+		u := porta(x)
 		if len(u) == 0 {
 			continue
 		}
@@ -706,7 +703,9 @@ func (g *grezzoAD) problemi() {
 		}
 	}
 	elenco("broken-policies", 'a', 10, 1, "Policies without their folder", orfani, "Repair or delete them")
-	if g.pso == 0 && slices.ContainsFunc(g.Admin.Conti, func(c contoAdmin) bool { return c.Conto == g.chiLegge && slices.Contains(c.Di, nome(512)) }) {
+	if g.pso == 0 && slices.ContainsFunc(g.Admin.Conti, func(c contoAdmin) bool {
+		return strings.EqualFold(c.Conto, g.chiLegge) && slices.Contains(c.Di, nome(512))
+	}) {
 		p("no-pso", 'a', 5, 1, "Administrators have the same password rules as everybody", nil, 1, "Create stricter rules for them (fine-grained password policy)")
 	}
 	var zone []string
@@ -787,15 +786,16 @@ func (a *analisi) dominio() []*dominioLetto {
 	for _, k := range a.S.Dominio.chiavi {
 		if d := a.S.Dominio.m[k]; d != nil {
 			c := *d // i legami si ricavano a ogni disegno: non entrano in ciò che si salva
-			c.Computer, c.Problemi = nil, slices.Clone(d.Problemi)
+			c.Computer, c.Problemi = []*computerAD{}, append([]problemaAD{}, d.Problemi...)
 			for _, x := range d.Computer {
 				if x != nil {
 					y := *x
+					y.Apparato, y.ApparatoIP = "", ""
 					c.Computer = append(c.Computer, &y)
 				}
 			}
 			if c.Admin == nil {
-				c.Admin = &mappaAdmin{}
+				c.Admin = &mappaAdmin{Conti: []contoAdmin{}, Passaggi: []nodoAdmin{}, Gruppi: []nodoAdmin{}, Archi: [][2]string{}}
 			}
 			l = append(l, &c)
 		}

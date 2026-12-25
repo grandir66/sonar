@@ -42,7 +42,7 @@ func tabellaCSV(righe [][]string) []byte {
 	w.Comma, w.UseCRLF = ';', true
 	for _, r := range righe {
 		for i, x := range r {
-			if x != "" && strings.ContainsRune("=+-@", rune(x[0])) {
+			if x != "" && x != "-" && strings.ContainsRune("=+-@", rune(x[0])) {
 				r[i] = "'" + x
 			}
 		}

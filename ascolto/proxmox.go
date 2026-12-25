@@ -710,7 +710,7 @@ func nodoDaApi(ctx context.Context, c lettorePx, n *nodoPx, nota func(string)) (
 	}
 	for _, x := range ds {
 		d := discoPx{Nodo: n.Nome, Nome: strings.TrimPrefix(string(x.Devpath), "/dev/"), Modello: string(x.Model), Seriale: string(x.Serial), Tipo: strings.ToUpper(string(x.Type)),
-			Byte: float64(x.Size), Uso: string(x.Used), Salute: string(x.Health)}
+			Byte: float64(x.Size), Uso: string(x.Used), Salute: string(x.Health), Male: saluteMale(string(x.Health))}
 		if w, si := x.Wearout.(float64); si && w >= 0 && w <= 100 { // Proxmox dice quanta vita resta, non quanta se n'è andata
 			u := 100 - int(w)
 			d.Usura = &u
@@ -738,7 +738,7 @@ func nodoDaApi(ctx context.Context, c lettorePx, n *nodoPx, nota func(string)) (
 					if t := gruppo(`^(mirror|raidz\d?|draid\d?)`, string(r.Name)); t != "" && !slices.Contains(tipi, t) {
 						tipi = append(tipi, t)
 					}
-					if len(r.Children) == 0 && r.State != "" && r.State != "ONLINE" && r.State != "AVAIL" {
+					if len(r.Children) == 0 && r.State != "" && r.State != "ONLINE" && r.State != "AVAIL" && r.State != "INUSE" { // INUSE: un disco di riserva entrato al posto di un altro
 						rotti++
 					}
 					giu(r.Children)

@@ -427,7 +427,7 @@ func certificatoDi(ctx context.Context, ip string, porta int) *x509.Certificate 
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(3 * time.Second))
-	t := tls.Client(c, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS10})
+	t := tls.Client(c, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS10, CipherSuites: ogniCifratura()})
 	if t.HandshakeContext(ctx) != nil || len(t.ConnectionState().PeerCertificates) == 0 {
 		return nil
 	}
@@ -444,6 +444,14 @@ func (e *esitoAFondo) certificato(nome string, fine time.Time, dove string, ades
 	}
 }
 
+// ogniCifratura: anche quelle che Go non offre più da solo, per parlare con apparati vecchi. Serve solo a guardare, mai a mandare qualcosa.
+func ogniCifratura() (l []uint16) {
+	for _, x := range slices.Concat(tls.CipherSuites(), tls.InsecureCipherSuites()) {
+		l = append(l, x.ID)
+	}
+	return
+}
+
 // tlsVecchio prova una stretta di mano offrendo solo le versioni ritirate.
 func tlsVecchio(ctx context.Context, ip string, porta int) bool {
 	c, err := allaccia(ctx, "tcp4", net.JoinHostPort(ip, strconv.Itoa(porta)), 3*time.Second)
@@ -452,11 +460,7 @@ func tlsVecchio(ctx context.Context, ip string, porta int) bool {
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(5 * time.Second))
-	var suite []uint16
-	for _, x := range slices.Concat(tls.CipherSuites(), tls.InsecureCipherSuites()) {
-		suite = append(suite, x.ID)
-	}
-	return tls.Client(c, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS10, MaxVersion: tls.VersionTLS11, CipherSuites: suite}).HandshakeContext(ctx) == nil
+	return tls.Client(c, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS10, MaxVersion: tls.VersionTLS11, CipherSuites: ogniCifratura()}).HandshakeContext(ctx) == nil
 }
 
 // leggiAFondo ricava i dati dalle risposte. Sono parole dell'apparato: si ripuliscono in dato() e problema().
@@ -635,7 +639,7 @@ func (e *esitoAFondo) windows(v, da string) {
 		nome = "Windows, version " + v
 	}
 	e.sistema(nome, da+", build "+strings.Join(p[:3], "."))
-	if n > 0 && n <= 9600 {
+	if n > 0 && n <= 9600 || slices.Contains([]int{19041, 19042, 19043, 19045, 22000, 22621}, n) { // le altre costruzioni hanno anche versioni ancora seguite
 		e.problema(nome+": no longer supported by Microsoft", da, true)
 	}
 }

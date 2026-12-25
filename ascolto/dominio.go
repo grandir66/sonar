@@ -605,6 +605,12 @@ func (g *grezzoAD) diritto(v vociLDAP, su, tipo string) []permessoAD {
 			continue
 		}
 		q := p.poteri()
+		if tipo == "group" { // un gruppo non ha password; chi può scriverne ogni voce ne cambia anche i membri
+			q = slices.DeleteFunc(q, func(t string) bool { return t == "reset its password" })
+			if p.oggetto == "" && p.maschera&dirScriviVal != 0 && !slices.Contains(q, "full control") {
+				q = append(q, "add members")
+			}
+		}
 		if tipo == "domain" {
 			q = slices.DeleteFunc(q, func(t string) bool { return t == "reset its password" && p.oggetto != "" })
 			if p.oggetto == guidCopiaTutto && p.maschera&dirEsteso != 0 || p.oggetto == "" && p.maschera&dirEsteso != 0 && len(q) > 0 && q[0] != "full control" {
@@ -665,7 +671,11 @@ func (g *grezzoAD) leggiGruppi(ctx context.Context, c *clienteLDAP) error {
 	}
 	for _, x := range lunghi {
 		if err := c.interi(ctx, x.dn, x.v); err != nil {
-			return err
+			var e erroreLDAP
+			if !errors.As(err, &e) {
+				return err
+			}
+			g.nota("all the members of "+x.g.Nome, err) // gli altri gruppi si leggono lo stesso
 		}
 		for _, m := range x.v.l("member") {
 			x.g.membri = append(x.g.membri, strings.ToLower(m))
@@ -674,11 +684,19 @@ func (g *grezzoAD) leggiGruppi(ctx context.Context, c *clienteLDAP) error {
 	return nil
 }
 
+// bloccatoAD: lockoutTime resta scritto anche a blocco scaduto, fino all'accesso dopo. Se è bloccato adesso lo dice solo il conto fatto dal controller.
+func bloccatoAD(v vociLDAP) bool {
+	if n := v.n("msDS-User-Account-Control-Computed"); v.ha("msDS-User-Account-Control-Computed") {
+		return n&0x10 != 0
+	}
+	return oraFile(v.t("lockoutTime")) > 0
+}
+
 var reServizio = regexp.MustCompile(`(?i)(^|[._-])(svc|srv|service|servizio|sql|backup|veeam|sync|scan(ner)?|ldap|task|batch|app|system)([._-]|\d*$)|^(MSOL_|AAD_|Sync_|IUSR_|IWAM_)`)
 
 func (g *grezzoAD) leggiUtenti(ctx context.Context, c *clienteLDAP) error {
 	voci := []string{"sAMAccountName", "displayName", "description", "mail", "department", "userAccountControl", "lastLogon", "lastLogonTimestamp", "pwdLastSet", "whenCreated", "accountExpires",
-		"lockoutTime", "primaryGroupID", "objectSid", "sIDHistory", "servicePrincipalName", "msDS-AllowedToDelegateTo", "adminCount", "nTSecurityDescriptor"}
+		"lockoutTime", "msDS-User-Account-Control-Computed", "primaryGroupID", "objectSid", "sIDHistory", "servicePrincipalName", "msDS-AllowedToDelegateTo", "adminCount", "nTSecurityDescriptor"}
 	persone := fE(fUguale("objectCategory", "person"), fUguale("objectClass", "user"))
 	err := c.cerca(ctx, g.base, tutto2, persone, voci, func(dn string, v vociLDAP) error {
 		uac := max(v.n("userAccountControl"), 0)
@@ -701,7 +719,7 @@ func (g *grezzoAD) leggiUtenti(ctx context.Context, c *clienteLDAP) error {
 		}
 		u := &utenteAD{Conto: nome, Nome: testoAD(v.t("displayName"), 100), Descrizione: descrizioneAD(v.t("description")), Posta: testoAD(v.t("mail"), 120), Ufficio: testoAD(v.t("department"), 80),
 			Cartella: cartellaDn(dn), Ultimo: max(oraFile(v.t("lastLogon")), oraFile(v.t("lastLogonTimestamp"))), Password: oraFile(v.t("pwdLastSet")), Creato: oraScritta(v.t("whenCreated")),
-			Scade: oraFile(v.t("accountExpires")), Spento: uac&2 != 0, NonScade: uac&0x10000 != 0, SenzaParola: uac&0x20 != 0, Bloccato: oraFile(v.t("lockoutTime")) > 0, oggettoAD: o}
+			Scade: oraFile(v.t("accountExpires")), Spento: uac&2 != 0, NonScade: uac&0x10000 != 0, SenzaParola: uac&0x20 != 0, Bloccato: bloccatoAD(v), oggettoAD: o}
 		if u.Nome == u.Conto {
 			u.Nome = ""
 		}
@@ -917,6 +935,10 @@ func (g *grezzoAD) leggiTrust(ctx context.Context, c *clienteLDAP) error {
 		switch {
 		case t.attr&0x20 != 0:
 			t.Tipo, t.Filtro = "same forest", "not needed"
+		case v.t("trustDirection") == "1" || v.t("trustType") == "3": // il filtro lo mette chi si fida: se si fidano solo loro, è dalla loro parte
+			if t.Filtro = "not needed"; t.attr&0x8 != 0 {
+				t.Tipo = "another forest"
+			}
 		case t.attr&0x8 != 0:
 			t.Tipo = "another forest"
 			if t.attr&0x40 != 0 {
@@ -1252,15 +1274,22 @@ func accessiDa(ctx context.Context, ip, ut, pw, base string) (map[string]float64
 
 func haCertificato(ctx context.Context, ip string) string {
 	c, err := allaccia(ctx, "tcp4", net.JoinHostPort(ip, portaLDAPS), 4*time.Second)
+	var lento net.Error
+	if errors.As(err, &lento) && lento.Timeout() {
+		return "not known" // un firewall in mezzo non dice niente del certificato
+	}
 	if err != nil {
 		return "no"
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(6 * time.Second))
-	if tls.Client(c, &tls.Config{InsecureSkipVerify: true}).HandshakeContext(ctx) != nil {
-		return "no"
+	// anche le cifrature ritirate: un controller vecchio può avere il certificato e parlare solo quelle
+	if err := tls.Client(c, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS10, CipherSuites: ogniCifratura()}).HandshakeContext(ctx); err == nil {
+		return "yes"
+	} else if errors.As(err, &lento) && lento.Timeout() {
+		return "not known"
 	}
-	return "yes"
+	return "no"
 }
 
 // ---- dal pulsante ----

@@ -14,6 +14,9 @@ import (
 	"syscall"
 )
 
+// allaFine: ciò che la copia col marchio ha da ripulire uscendo.
+var allaFine = func() {}
+
 func main() {
 	log.SetFlags(0)
 	if os.Getenv(variabileAskpass) != "" {
@@ -74,4 +77,5 @@ func main() {
 	<-basta
 	s.fermaControllo()
 	s.ferma()
+	allaFine()
 }

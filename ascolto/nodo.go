@@ -287,6 +287,9 @@ func hardwarePx(ctx context.Context, out *proxmoxLetto, host string, esegui func
 				}
 			}
 			if _, err := netip.ParseAddr(ip); err != nil && i != primo {
+				m.Lock()
+				out.Note = append(out.Note, n.Nome+", hardware not read: its address is not known")
+				m.Unlock()
 				return
 			}
 			t, err := esegui(ctx, perNodo(n, i == primo, ip))
@@ -310,9 +313,7 @@ func hardwarePx(ctx context.Context, out *proxmoxLetto, host string, esegui func
 				}
 			}
 		}
-		if s := strings.ToUpper(d.Salute); s != "" && s != "PASSED" && s != "OK" && s != "UNKNOWN" {
-			d.Male = true
-		}
+		d.Male = d.Male || saluteMale(d.Salute)
 	}
 	for _, n := range out.Nodi {
 		out.Pool = append(out.Pool, n.md...)
@@ -325,6 +326,11 @@ func hardwarePx(ctx context.Context, out *proxmoxLetto, host string, esegui func
 			}
 		}
 	}
+}
+
+// saluteMale: Proxmox lo dice anche a chi non può entrare con ssh.
+func saluteMale(s string) bool {
+	return !slices.Contains([]string{"", "PASSED", "OK", "UNKNOWN"}, strings.ToUpper(s))
 }
 
 // velocita somma le schede fisiche sotto un ponte, per esempio «2 × 10 Gbit/s».
@@ -573,9 +579,7 @@ func leggiSmart(b []byte) (x smartPx, ok bool) {
 func (p *proxmoxLetto) trovaProblemi() {
 	adesso := time.Unix(int64(p.Ora), 0)
 	dice := func(grave bool, vm int, f string, a ...any) {
-		if len(p.Problemi) < 80 {
-			p.Problemi = append(p.Problemi, problemaPx{fmt.Sprintf(f, a...), grave, vm})
-		}
+		p.Problemi = append(p.Problemi, problemaPx{fmt.Sprintf(f, a...), grave, vm})
 	}
 	giorno := func(t float64) string { return time.Unix(int64(t), 0).Format("02/01/2006") }
 	if !p.Quorum {
@@ -613,8 +617,19 @@ func (p *proxmoxLetto) trovaProblemi() {
 		} else if n.ecc[0] > 0 {
 			dice(false, 0, "%s: %s corrected, a memory module may be failing", n.Nome, plurale(n.ecc[0], "memory error"))
 		}
-		if l := n.kernelMale; len(l) > 0 {
+		var guasti, finita []string // la memoria finita non è un guasto dell'hardware
+		for _, r := range n.kernelMale {
+			if strings.Contains(strings.ToLower(r), "out of memory") {
+				finita = append(finita, r)
+			} else {
+				guasti = append(guasti, r)
+			}
+		}
+		if l := guasti; len(l) > 0 {
 			dice(false, 0, "%s: %s in the system log in the last 7 days, the latest: %s", n.Nome, plurale(len(l), "hardware error"), taglia(l[len(l)-1], 110))
+		}
+		if l := finita; len(l) > 0 {
+			dice(false, 0, "%s: ran out of memory and stopped a program %s in the last 7 days, the latest: %s", n.Nome, plurale(len(l), "time"), taglia(l[len(l)-1], 110))
 		}
 	}
 	if len(versioni) > 1 {
@@ -688,6 +703,7 @@ func (p *proxmoxLetto) trovaProblemi() {
 		}
 		return 1
 	})
+	p.Problemi = p.Problemi[:min(len(p.Problemi), 80)] // dopo averli ordinati: a restare fuori sono i meno gravi
 }
 
 // ---- dalla pagina alla sessione ----
@@ -857,16 +873,19 @@ func (a *analisi) proxmox() []*proxmoxLetto {
 			continue
 		}
 		c := *p // i legami si ricavano a ogni disegno: non entrano in ciò che si salva
-		c.Nodi, c.Macchine = nil, nil
+
+		c.Nodi, c.Macchine = []*nodoPx{}, []*macchinaPx{} // mai nulle: la pagina le scorre
 		for _, n := range p.Nodi {
 			if n != nil {
 				x := *n
+				x.Apparato = ""
 				c.Nodi = append(c.Nodi, &x)
 			}
 		}
 		for _, v := range p.Macchine {
 			if v != nil {
 				x := *v
+				x.Apparato = ""
 				c.Macchine = append(c.Macchine, &x)
 			}
 		}

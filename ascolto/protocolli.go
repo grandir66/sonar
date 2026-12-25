@@ -335,6 +335,8 @@ var serviziMDNS = map[string]string{
 	"_ftp":            "FTP",
 }
 
+var numeriProto = map[string]map[int]string{"tcp": porteTCP, "udp": porteUDP, "ip": numeriIP}
+
 // nomeProto: da «udp/47808», «ip/89», «eth/8892» al nome leggibile; ciò che non si conosce resta com'è.
 func nomeProto(grezzo string) string {
 	if _, ok := vociProto[grezzo]; ok {
@@ -358,7 +360,7 @@ func nomeProto(grezzo string) string {
 	if porta && n == 0 {
 		return strings.ToUpper(t) + " high ports"
 	}
-	if x, ok := map[string]map[int]string{"tcp": porteTCP, "udp": porteUDP, "ip": numeriIP}[t][n]; ok {
+	if x, ok := numeriProto[t][n]; ok {
 		return x
 	}
 	if porta && n >= portaAlta {
